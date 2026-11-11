@@ -1,0 +1,97 @@
+styles.css
+  s_08ccfd7567bdf3::t_6f77b401b48841 2808
+  s_2455291443d89d::t_386bf940e6e5f7 144
+  s_2455291443d89d::t_a05e2e2ad0b781 145-162,164,166-221,287-288,301-304,310-312,1653-1655,1658-1660,2522-2807
+  s_2455291443d89d::t_b1f2f6f27c2be0 163
+  s_2455291443d89d::t_4aa049e5a1eac6 165
+src/main.ts
+  s_2455291443d89d::t_a05e2e2ad0b781 619,622-623,1601-1645,1724-1732
+  s_08ccfd7567bdf3::t_c60c13d4032c55 1733-1736
+src/i18n.ts
+  s_2455291443d89d::t_f5444268e3704a 428
+  s_2455291443d89d::t_a05e2e2ad0b781 45-67,69-75,270-271,405-427,429-434,629-630
+  s_2455291443d89d::t_dd34f9d09721f9 68
+  s_2455291443d89d::t_ec4978046b2815 435
+package-lock.json
+  s_2455291443d89d::t_965a554e065d9f 3,9
+manifest.json
+  s_2455291443d89d::t_8de33ffc7803e1 4
+src/side-panel.ts
+  s_08ccfd7567bdf3::t_637afa4e70b49b 1-21,30-248
+  s_08ccfd7567bdf3::t_b7e813fc765f21 22-29
+src/section.ts
+  s_2455291443d89d::t_329a4eb0b5f875 91
+  s_2455291443d89d::t_a05e2e2ad0b781 65-70,92-97,133,145-148
+src/today-todos.ts
+  s_2455291443d89d::t_446fc4bbd94a82 1
+  s_2455291443d89d::t_00b476fe174f2a 103
+  s_2455291443d89d::t_b2b7191d9b56db 108
+  s_2455291443d89d::t_6d74eb25d2af01 131
+  s_2455291443d89d::t_211abd993a8442 143
+  s_2455291443d89d::t_62cc747236e96c 2-34,41-102,104-107,109-130,132-142,145-157,160-165,167-215
+  s_2455291443d89d::t_9469e3dfd1c3dd 166
+  s_2455291443d89d::t_9ae3cf52ca527e 144
+  s_2455291443d89d::t_32c0961d8e0502 158-159
+  s_2455291443d89d::t_bfb1cf28b96105 35-40
+test/todos.test.mjs
+  s_461d3814f87ab1::t_642e3468444ea6 1-24,26-144,146-161
+  s_461d3814f87ab1::t_0ee52fb3823f08 25
+  s_461d3814f87ab1::t_5c970d6db23904 145
+package.json
+  s_2455291443d89d::t_cac6e3f25afe5d 3
+src/todos.ts
+  s_2455291443d89d::t_389d2d790fba28 123
+  s_461d3814f87ab1::t_c68e8bbe0f276e 1-122,124-126
+test/today-todos.test.mjs
+  s_2455291443d89d::t_f3bc96eb26e5f7 198,204
+  s_2455291443d89d::t_3acfafc0ca2405 215
+  s_2455291443d89d::t_fcb1ef9a070bae 211
+  s_2455291443d89d::t_798a2926d5d849 193
+  s_2455291443d89d::t_8b3ab10125664d 207
+  s_2455291443d89d::t_b7665ff9472fc1 208-210,212-214,216-217
+  s_461d3814f87ab1::t_58aad56d697833 295-316
+  s_461d3814f87ab1::t_de815ce594101c 1-192,194-197,199-203,205-206,218-230,232-294,317-328
+  s_2455291443d89d::t_1c86743de8437a 231
+src/capture-view.ts
+  s_2455291443d89d::t_bd7a5dc5404ed1 413
+  s_08ccfd7567bdf3::t_f66b1c75c66209 306
+  s_08ccfd7567bdf3::t_a5d89e551cc8eb 110
+  s_08ccfd7567bdf3::t_ca47cf701a92ba 900-901
+  s_2455291443d89d::t_5bd6cfd79e5aea 263
+  s_2455291443d89d::t_5a88d2adfd52d2 1388-1389
+  s_2455291443d89d::t_661fdd4794139a 2313-2314
+  s_08ccfd7567bdf3::t_d5097a824a34c1 571
+  s_2455291443d89d::t_a05e2e2ad0b781 41,66,68-72,102-109,264-265,292-305,420-424,443-444,453,466,475,486,550-551,568-570,572-580,614-616,624,651-657,668,684-686,708-899,902-1035,1129-1131,1373-1387,2310-2312,3569,4386-4390,4416-4421,4446-4449
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.51-trip",
+  "base_commit_sha": "b98aa4f171b4e76e77d4d2e0c24b61bb97df1688",
+  "prompts": {},
+  "sessions": {
+    "s_08ccfd7567bdf3": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-bf6fd6fc-f32d-49a0-b0fa-2c7135c87663",
+        "model": "ada/claude-deepseek-v4.1-flash[1M]"
+      },
+      "human_author": null
+    },
+    "s_2455291443d89d": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-b2c0b60b-ff71-492f-af7b-8acfdcacaa2d",
+        "model": "codex/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    },
+    "s_461d3814f87ab1": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "0bc48c5d-55ed-4ce6-b442-67148d01d7aa",
+        "model": "codex/gpt-6.1-sol"
+      },
+      "human_author": null
+    }
+  }
+}
