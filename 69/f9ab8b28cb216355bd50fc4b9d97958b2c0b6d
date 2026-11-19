@@ -1,0 +1,35 @@
+src/i18n.ts
+  s_8e4db2793b6f44::t_1f32fb8aa77e7b 109
+  s_8e4db2793b6f44::t_8ddce1e50c4950 526
+src/today-todos.ts
+  s_8e4db2793b6f44::t_80489b80443c85 65-66
+  s_8e4db2793b6f44::t_16bbdf5dcf8ea3 146
+  s_8e4db2793b6f44::t_b0ec1e31a506f8 23-24
+  s_8e4db2793b6f44::t_5642cc2c59be6d 152
+  s_8e4db2793b6f44::t_de356224c7438c 176-181,183-189
+  s_8e4db2793b6f44::t_b6615a04a8ae1b 229
+  s_8e4db2793b6f44::t_4c6f409cd9a856 216-220
+  s_8e4db2793b6f44::t_fd6cad561575c6 203
+  s_8e4db2793b6f44::t_d24f2b42c4a7b3 154
+src/capture-view.ts
+  s_8e4db2793b6f44::t_06a249e7e8ea01 429
+test/today-todos.test.mjs
+  s_8e4db2793b6f44::t_be3a425033a532 450-452,456-457,459-461,464-467,469-474,477-478,480,484-488,491-492,494-501
+  s_8e4db2793b6f44::t_52aa430551266b 157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.51-trip",
+  "base_commit_sha": "69f9ab8b28cb216355bd50fc4b9d97958b2c0b6d",
+  "prompts": {},
+  "sessions": {
+    "s_8e4db2793b6f44": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-f4a45ef3-904b-4f16-8e75-48fadc07fc6e",
+        "model": "auto/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}
