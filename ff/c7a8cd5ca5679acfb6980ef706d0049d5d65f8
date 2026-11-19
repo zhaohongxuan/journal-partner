@@ -1,0 +1,74 @@
+src/todos.ts
+  s_c8d1af9e1aa8f2::t_d3db9952b50ac7 115-196
+  s_c8d1af9e1aa8f2::t_0a9a6ca5e1988f 2-13
+src/capture-view.ts
+  s_8e4db2793b6f44::t_7d1452c261372a 3245-3247
+  s_8e4db2793b6f44::t_6170e34088f093 423-429
+  s_8e4db2793b6f44::t_df71175b31d704 3222-3223
+  s_8e4db2793b6f44::t_fe4ba1f046694d 19
+  s_8e4db2793b6f44::t_ca6d129473875b 3805-3817
+  s_8e4db2793b6f44::t_38fed982d0a245 3860-3861
+  s_8e4db2793b6f44::t_a542f01ceb4a01 3934-3937,3939-3962,3964-3965,3968-3969
+  s_8e4db2793b6f44::t_14e8b307fbcb56 3987
+  s_8e4db2793b6f44::t_901ba98ab0c096 780
+  s_8e4db2793b6f44::t_68c7bff8a48bd9 1350-1351
+  s_8e4db2793b6f44::t_05f4a4a460b3d0 3230-3231
+  s_8e4db2793b6f44::t_5f3c15b239c780 3774
+  s_8e4db2793b6f44::t_3de294616378de 3830
+  s_8e4db2793b6f44::t_deaf7d2ba576bb 43
+  s_8e4db2793b6f44::t_0b015c120db154 2395
+  s_8e4db2793b6f44::t_e9dfd44ca9f547 1366-1367
+src/main.ts
+  s_8e4db2793b6f44::t_d4af28e7b7aa06 1646-1655
+test/daily-todos.test.mjs
+  s_c8d1af9e1aa8f2::t_1e408e29ee36d6 1-177
+styles.css
+  s_8e4db2793b6f44::t_ff269aa0c89fb2 252-255
+test/task-visibility-browser.test.mjs
+  s_8e4db2793b6f44::t_42c45b46104809 1-53
+src/section.ts
+  s_8e4db2793b6f44::t_7db51b0de2e328 99,101-102
+  s_8e4db2793b6f44::t_562b9c6a4fa3c2 156
+src/i18n.ts
+  s_8e4db2793b6f44::t_8c59c53d34aa81 108-112
+  s_8e4db2793b6f44::t_b057d24616aebc 510
+  s_8e4db2793b6f44::t_3ec093e53fdc32 523-527
+  s_8e4db2793b6f44::t_5f6f812a594193 95
+test/today-todos.test.mjs
+  s_8e4db2793b6f44::t_69d011efd52b66 140-142
+  s_8e4db2793b6f44::t_4f772d26f14023 385-448
+  s_8e4db2793b6f44::t_64a64eae1f9ed7 156-157
+src/today-todos.ts
+  s_8e4db2793b6f44::t_af3f5cabd64dc9 223
+  s_8e4db2793b6f44::t_1d30e4a44f688f 195-197
+  s_8e4db2793b6f44::t_ccba8b541724ff 288,290-291
+  s_8e4db2793b6f44::t_5ffce76f28b17e 302,312
+  s_8e4db2793b6f44::t_8e9ad36e4a8dd4 226-230
+  s_8e4db2793b6f44::t_52cdac6ec155a3 4
+  s_8e4db2793b6f44::t_c3b3c32b14869c 29
+  s_8e4db2793b6f44::t_09aa1055367e96 314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.51-trip",
+  "base_commit_sha": "ffc7a8cd5ca5679acfb6980ef706d0049d5d65f8",
+  "prompts": {},
+  "sessions": {
+    "s_8e4db2793b6f44": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-f4a45ef3-904b-4f16-8e75-48fadc07fc6e",
+        "model": "auto/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    },
+    "s_c8d1af9e1aa8f2": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "67cfc261-1ea6-4463-bb03-dfb826581cd5",
+        "model": "auto/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}
