@@ -1,0 +1,23 @@
+package-lock.json
+  s_8e4db2793b6f44::t_f1b182d84f2fe2 3,9
+manifest.json
+  s_8e4db2793b6f44::t_7024357b5bac0a 4
+package.json
+  s_8e4db2793b6f44::t_dd091eda3c3083 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.51-trip",
+  "base_commit_sha": "532c241cf0e39f37c9883943e2e3f26057098e76",
+  "prompts": {},
+  "sessions": {
+    "s_8e4db2793b6f44": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-f4a45ef3-904b-4f16-8e75-48fadc07fc6e",
+        "model": "auto/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}
