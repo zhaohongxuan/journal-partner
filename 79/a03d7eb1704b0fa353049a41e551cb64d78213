@@ -1,0 +1,72 @@
+test/share-card-browser.test.mjs
+  s_8e4db2793b6f44::t_e96d94c4f4f4bf 1-51,53,55-80
+  s_8e4db2793b6f44::t_e35b5de3d6cde0 52,54
+src/i18n.ts
+  s_8e4db2793b6f44::t_f0e4f87144e685 454-456
+  s_8e4db2793b6f44::t_6449eec02ac056 17-41,45-47
+  s_8e4db2793b6f44::t_c73ee2dd349393 42-44
+  s_8e4db2793b6f44::t_f666606a5a9026 429-453,457-459
+src/share-card-modal.ts
+  s_8e4db2793b6f44::t_a103d41b19c7c3 1
+  s_8e4db2793b6f44::t_b5f2e2aa067a97 2-8,10-23,25-96,98-107,122-158,160,162-177,189-192,194-208,210-223,227-229,233-239,251,257-262,267-276
+  s_8e4db2793b6f44::t_b58f2e553627e8 9
+  s_8e4db2793b6f44::t_14e31eeb3b759e 178-188
+  s_8e4db2793b6f44::t_7f9f4ebedb36ac 97
+  s_8e4db2793b6f44::t_e76c4e41a718a6 159
+  s_8e4db2793b6f44::t_e40f2a4325cd6b 108-110,114-120
+  s_8e4db2793b6f44::t_d8853d0baa5a83 111-113
+  s_8e4db2793b6f44::t_114b8c40b1f7b2 263-266
+  s_8e4db2793b6f44::t_24d189dfe4e4b9 193
+  s_8e4db2793b6f44::t_b7e1b4cdf68270 161
+  s_8e4db2793b6f44::t_e42a887bc19116 24
+  s_8e4db2793b6f44::t_9c95d9401fe749 224-226,230-232
+  s_8e4db2793b6f44::t_5e72c17f40c04e 252-256
+  s_8e4db2793b6f44::t_a115379ddbb16d 121
+  s_8e4db2793b6f44::t_077f7e2bbd6fb4 240-250
+  s_8e4db2793b6f44::t_15cf7b33f2971c 209
+src/capture-view.ts
+  s_8e4db2793b6f44::t_a57dbc82ad85c5 43
+  s_8e4db2793b6f44::t_14ffeb12acc906 1113-1123
+  s_8e4db2793b6f44::t_b272d479535e30 1112
+src/section.ts
+  s_8e4db2793b6f44::t_e6530f00a485e0 71-73
+  s_8e4db2793b6f44::t_5ffcf6d6186279 137-138
+test/share-card.test.mjs
+  s_8e4db2793b6f44::t_acc05010df5ec4 1-102
+src/main.ts
+  s_8e4db2793b6f44::t_81065cd8e3a33f 1698-1708
+src/share-card-renderer.ts
+  s_cd6463c00755cd::t_fcb9649f31fcc7 62-63
+  s_cd6463c00755cd::t_eceb64dba67c59 97
+  s_8e4db2793b6f44::t_6752d6defe0c8e 148
+  s_8e4db2793b6f44::t_bf4db396e10928 179
+  s_cd6463c00755cd::t_9d1934c62d4527 1-24,26-61,64-73,79-96,98-147,149-178,180-264
+  s_8e4db2793b6f44::t_009dba6bc8d44c 25
+  s_cd6463c00755cd::t_962c91e39d1e03 74-78
+styles.css
+  s_8e4db2793b6f44::t_19851f1b37664d 3-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.51-trip",
+  "base_commit_sha": "79a03d7eb1704b0fa353049a41e551cb64d78213",
+  "prompts": {},
+  "sessions": {
+    "s_8e4db2793b6f44": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-f4a45ef3-904b-4f16-8e75-48fadc07fc6e",
+        "model": "auto/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    },
+    "s_cd6463c00755cd": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "9e936395-a2b8-4d56-812a-7118e9b3f281",
+        "model": "auto/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}
