@@ -2931,7 +2931,7 @@ body.is-mobile .jp-tab-bar {
 .jp-period-head, .jp-period-legend { display: flex; align-items: center; }
 .jp-period-head { justify-content: space-between; margin-bottom: 14px; font-weight: 600; }
 .jp-period-legend { gap: 3px; font-size: 11px; font-weight: 400; color: var(--text-muted); }
-.jp-period-legend .jp-month-tone { width: 8px; height: 8px; border-radius: 2px; }
+.jp-period-legend .jp-month-tone { width: 8px; height: 8px; border-radius: 50%; }
 .jp-week-bars, .jp-month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .jp-period-card .jp-period-day {
   box-sizing: border-box; width: 100%; height: auto; min-width: 0; padding: 0;
@@ -2954,5 +2954,12 @@ body.is-mobile .jp-tab-bar {
 .jp-month-tone.tone-2 { --jp-density: 32%; }
 .jp-month-tone.tone-3 { --jp-density: 56%; }
 .jp-period-card .jp-month-tone.tone-4 { --jp-density: 95%; color: var(--text-on-accent); }
-.jp-month-grid [aria-current=date] { box-shadow: inset 0 0 0 2px var(--jp-stats-accent); font-weight: 700; }
+.jp-month-grid .jp-month-tone {
+  display: grid;
+  place-items: center;
+  width: min(100%, 32px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.jp-month-grid [aria-current=date] .jp-month-tone { box-shadow: inset 0 0 0 2px var(--jp-stats-accent); font-weight: 700; }
 .jp-period-card .is-future { opacity: 0.5; }

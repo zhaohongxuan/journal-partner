@@ -41,8 +41,7 @@ export function renderStatsPeriodChart(
       bar.style.height = count ? `${Math.max(3, 84 * count / peak)}px` : '2px';
       cell.createSpan({ cls: 'jp-period-weekday', text: weekdayShort(date.day()) });
     } else {
-      cell.addClass('jp-month-tone', `tone-${getHeatmapLevel(count)}`);
-      cell.setText(String(date.date()));
+      cell.createSpan({ cls: `jp-month-tone tone-${getHeatmapLevel(count)}`, text: String(date.date()) });
     }
   }
 }
