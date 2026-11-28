@@ -1343,6 +1343,18 @@ button.jp-capture-submit {
   letter-spacing: 0.02em;
   line-height: 1.4;
 }
+.jp-day-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+.jp-day-detail {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+  letter-spacing: normal;
+}
 .jp-timeline-header-sub {
   margin-top: 2px;
   font-size: 12.5px;

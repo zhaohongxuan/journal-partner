@@ -91,7 +91,7 @@ import {
   heatmapWeekdayLabel,
   isChinese,
   monthLabel,
-  relativeDayLabel,
+  timelineDayHeading,
   t,
   weekdayShort,
 } from './i18n';
@@ -1311,12 +1311,11 @@ export class JournalCaptureView extends ItemView {
   private renderSearchDayContent(day: DaySection, entries: JournalEntry[], query: string) {
     day.el.setAttr('data-date', day.date.format('YYYY-MM-DD'));
     day.el.toggleClass('jp-timeline-today', day.date.isSame(moment(), 'day'));
-    const headerLabel = this.formatDateHeader(day.date, entries.length);
     const headerRow = day.el.createDiv({ cls: 'jp-timeline-entry jp-timeline-entry--header' });
     headerRow.createDiv({ cls: 'jp-timeline-dot jp-timeline-dot--header' });
     const headerCard = headerRow.createDiv({ cls: 'jp-timeline-header-card' });
     const headerText = headerCard.createDiv({ cls: 'jp-timeline-header-text' });
-    headerText.createDiv({ cls: 'jp-timeline-header-title', text: headerLabel.title });
+    this.renderDateTitle(headerText, day.date);
     headerText.createDiv({ cls: 'jp-timeline-header-sub', text: this.countLabel(entries.length, 'search') });
     this.addOpenNoteBtn(headerCard, day);
 
@@ -3806,15 +3805,14 @@ export class JournalCaptureView extends ItemView {
     day.el.setAttr('data-date', day.date.format('YYYY-MM-DD'));
     day.el.toggleClass('jp-timeline-today', day.date.isSame(moment(), 'day'));
     // Date header — first row of the day
-    const headerLabel = this.formatDateHeader(day.date, entries.length);
     const headerRow = day.el.createDiv({
       cls: 'jp-timeline-entry jp-timeline-entry--header',
     });
     headerRow.createDiv({ cls: 'jp-timeline-dot jp-timeline-dot--header' });
     const headerCard = headerRow.createDiv({ cls: 'jp-timeline-header-card' });
     const headerText = headerCard.createDiv({ cls: 'jp-timeline-header-text' });
-    headerText.createDiv({ cls: 'jp-timeline-header-title', text: headerLabel.title });
-    headerText.createDiv({ cls: 'jp-timeline-header-sub', text: headerLabel.subtitle });
+    this.renderDateTitle(headerText, day.date);
+    headerText.createDiv({ cls: 'jp-timeline-header-sub', text: this.countLabel(entries.length, 'daily') });
     // Skip the per-day open-note (crosshair) button in review mode — the
     // timeline is a random snapshot, so the daily-note shortcut is confusing.
     if (this.timelineMode !== 'review') {
@@ -4037,15 +4035,11 @@ export class JournalCaptureView extends ItemView {
     return count === 1 ? t('timeline.oneEntry') : t('timeline.entries', { count });
   }
 
-  private formatDateHeader(d: moment.Moment, count: number): { title: string; subtitle: string } {
-    const dateLabel = formatDate(d) + ` · ${weekdayShort(d.day())}`;
-    const today = moment().startOf('day');
-    const diff = d.diff(today, 'days');
-    const relative = relativeDayLabel(diff);
-    const title = dateLabel + relative;
-    // Daily wording — search results ignore this and build their own subtitle.
-    const subtitle = this.countLabel(count, 'daily');
-    return { title, subtitle };
+  private renderDateTitle(parent: HTMLElement, date: moment.Moment): void {
+    const { title, detail } = timelineDayHeading(date, moment());
+    const heading = parent.createDiv({ cls: 'jp-timeline-header-title jp-day-heading' });
+    heading.createSpan({ text: title });
+    heading.createEl('time', { cls: 'jp-day-detail', text: detail, attr: { datetime: date.format('YYYY-MM-DD') } });
   }
 
   private renderTopLevelMessage(msg: string) {

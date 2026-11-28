@@ -172,9 +172,9 @@ const EN: Dict = {
   'timeline.oneEntry': '1 entry',
   'timeline.daysAgo': ' · {n} day(s) ago',
   'timeline.daysLater': ' · {n} day(s) later',
-  'timeline.today': ' · Today',
-  'timeline.yesterday': ' · Yesterday',
-  'timeline.tomorrow': ' · Tomorrow',
+  'timeline.today': 'Today',
+  'timeline.yesterday': 'Yesterday',
+  'timeline.tomorrow': 'Tomorrow',
   'timeline.weekdayZh': ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][0],
 
   // ── Review mode ────────────────────────────────────────────────────────
@@ -596,9 +596,9 @@ const ZH: Dict = {
   'timeline.oneEntry': '1 条记录',
   'timeline.daysAgo': ' · {n} 天前',
   'timeline.daysLater': ' · {n} 天后',
-  'timeline.today': ' · 今天',
-  'timeline.yesterday': ' · 昨天',
-  'timeline.tomorrow': ' · 明天',
+  'timeline.today': '今天',
+  'timeline.yesterday': '昨天',
+  'timeline.tomorrow': '明天',
 
   // ── Review mode ────────────────────────────────────────────────────────
   'review.noPastNotes': '还没有过去的日记可以回顾',
@@ -933,16 +933,13 @@ export function formatDate(date: Moment): string {
     : date.format('MMM D, YYYY');
 }
 
-/** Relative day suffix used by date headers ("· 3 天前" / "· 3 days ago"). */
-export function relativeDayLabel(diff: number): string {
-  if (isChinese()) {
-    if (diff === 0) return ' · 今天';
-    if (diff === -1) return ' · 昨天';
-    if (diff === 1) return ' · 明天';
-    return diff < 0 ? ` · ${-diff} 天前` : ` · ${diff} 天后`;
-  }
-  if (diff === 0) return ' · Today';
-  if (diff === -1) return ' · Yesterday';
-  if (diff === 1) return ' · Tomorrow';
-  return diff < 0 ? ` · ${-diff} day(s) ago` : ` · ${diff} day(s) later`;
+/** Date heading and supporting calendar details for a timeline day. */
+export function timelineDayHeading(date: Moment, today: Moment) {
+  const dayOffset = date.clone().startOf('day').diff(today.clone().startOf('day'), 'days');
+  const calendarDate = date.year() !== today.year() ? formatDate(date)
+    : isChinese() ? date.format('M月D日') : `${monthLabel(date.month())} ${date.date()}`;
+  const weekday = weekdayShort(date.day());
+  const nearby = dayOffset === 0 ? t('timeline.today') : dayOffset === -1 ? t('timeline.yesterday')
+    : dayOffset === 1 ? t('timeline.tomorrow') : undefined;
+  return nearby ? { title: nearby, detail: `${calendarDate} ${weekday}` } : { title: calendarDate, detail: weekday };
 }
