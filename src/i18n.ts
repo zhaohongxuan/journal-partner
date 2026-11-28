@@ -192,6 +192,12 @@ const EN: Dict = {
 
   // ── Stats ──────────────────────────────────────────────────────────────
   'stats.loading': 'Loading journal data…',
+  'stats.week': 'Week',
+  'stats.month': 'Month',
+  'stats.year': 'Year',
+  'stats.all': 'All time',
+  'stats.previous': 'Previous period',
+  'stats.next': 'Next period',
   'stats.noData': 'No data',
   'stats.tenThousand': 'k',
   'stats.tenThousandWord': 'k words',
@@ -615,6 +621,12 @@ const ZH: Dict = {
 
   // ── Stats ──────────────────────────────────────────────────────────────
   'stats.loading': '正在加载日记数据…',
+  'stats.week': '周',
+  'stats.month': '月',
+  'stats.year': '年',
+  'stats.all': '总览',
+  'stats.previous': '上一时段',
+  'stats.next': '下一时段',
   'stats.noData': '暂无数据',
   'stats.tenThousand': '万',
   'stats.tenThousandWord': '万字',

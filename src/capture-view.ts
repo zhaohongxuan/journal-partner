@@ -65,10 +65,12 @@ import {
   AllTimeStats,
   computeYearStats,
   computeAllTimeStats,
+  summarizeStatsPeriod,
   formatChineseWordCount,
   getHeatmapLevel,
   buildDayStats,
 } from './stats';
+import { renderStatsPeriodChart } from './stats-period-chart';
 import {
   WIDE_LAYOUT_MIN_WIDTH,
   createSidePanel,
@@ -275,6 +277,8 @@ export class JournalCaptureView extends ItemView {
   private statsBodyEl!: HTMLElement;
 
   // Stats state
+  private statsPeriod: 'week' | 'month' | 'year' | 'all' = 'all';
+  private statsDate = moment();
   private statsLoading = false;
   private statsRefreshTimer: number | null = null;
   /** All years' stats for all-time aggregation. */
@@ -4417,7 +4421,18 @@ export class JournalCaptureView extends ItemView {
       if (this.timelineMode !== 'daily') this.restoreDailyMode();
     });
 
-    this.statsToolbarEl.createDiv({ cls: 'jp-stats-toolbar-spacer' });
+    const periods = this.statsToolbarEl.createDiv({ cls: 'jp-stats-periods' });
+    for (const period of ['week', 'month', 'year', 'all'] as const) {
+      const button = periods.createEl('button', {
+        text: t(`stats.${period}`),
+        attr: { type: 'button', 'aria-pressed': String(period === this.statsPeriod) },
+      });
+      button.addEventListener('click', () => {
+        this.statsPeriod = period;
+        for (const item of Array.from(periods.children)) item.setAttr('aria-pressed', String(item === button));
+        if (this.allTimeStats && !this.statsLoading) this.renderStatsContent();
+      });
+    }
 
     // Body container
     this.statsBodyEl = this.statsPaneEl.createDiv({ cls: 'jp-stats-body' });
@@ -4539,13 +4554,37 @@ export class JournalCaptureView extends ItemView {
     const allTime = this.allTimeStats;
     if (!allTime) return;
 
-    // ── All-time hero ────────────────────────────────────────────────────
+    const period = this.statsPeriod;
+    const unit = period === 'week' ? 'isoWeek' : period === 'all' ? 'year' : period;
+    const start = this.statsDate.clone().startOf(unit);
+    const end = this.statsDate.clone().endOf(unit);
+    const scoped = period === 'all' ? null : summarizeStatsPeriod([...this.allYearStats.values()],
+      start.format('YYYY-MM-DD'), end.format('YYYY-MM-DD'));
+    const summary = scoped ?? allTime;
+    if (period !== 'all') {
+      const nav = this.statsBodyEl.createDiv({ cls: 'jp-stats-range' });
+      const step = (direction: -1 | 1) => {
+        const label = t(direction === -1 ? 'stats.previous' : 'stats.next');
+        const button = nav.createEl('button', { cls: 'clickable-icon', attr: { type: 'button', 'aria-label': label, title: label } });
+        setIcon(button, direction === -1 ? 'chevron-left' : 'chevron-right');
+        button.addEventListener('click', () => {
+          this.statsDate = start.clone().add(direction, period);
+          this.renderStatsContent();
+          this.statsBodyEl.querySelectorAll<HTMLButtonElement>('.jp-stats-range button')[direction === -1 ? 0 : 1]?.focus();
+        });
+      };
+      step(-1);
+      const title = period === 'year' ? start.format('YYYY') : period === 'month'
+        ? start.format(isChinese() ? 'YYYY年M月' : 'MMMM YYYY') : `${formatDate(start)} – ${formatDate(end)}`;
+      nav.createSpan({ text: title });
+      step(1);
+    }
     const hero = this.statsBodyEl.createDiv({ cls: 'jp-stats-hero' });
     const top = hero.createDiv({ cls: 'jp-stats-hero-top' });
 
     const numLine = top.createDiv({ cls: 'jp-stats-hero-number' });
     if (isChinese()) {
-      const formatted = formatChineseWordCount(allTime.totalWords);
+      const formatted = formatChineseWordCount(summary.totalWords);
       if (formatted.includes('万')) {
         const [num] = formatted.split(' ');
         numLine.createSpan({ cls: 'jp-stats-hero-num', text: num });
@@ -4557,22 +4596,31 @@ export class JournalCaptureView extends ItemView {
     } else {
       // English: show the full number with thousands separators — the "万"
       // unit has no natural English equivalent.
-      numLine.createSpan({ cls: 'jp-stats-hero-num', text: allTime.totalWords.toLocaleString('en-US') });
+      numLine.createSpan({ cls: 'jp-stats-hero-num', text: summary.totalWords.toLocaleString('en-US') });
       numLine.createSpan({ cls: 'jp-stats-hero-unit', text: t('stats.word') });
     }
 
-    const sub = top.createDiv({ cls: 'jp-stats-hero-sub' });
-    const yearsStr = allTime.yearsWithData.length > 0
-      ? t('stats.yearsRange', { start: allTime.yearsWithData[0], end: allTime.yearsWithData[allTime.yearsWithData.length - 1] })
-      : t('stats.noData');
-    sub.createSpan({ text: yearsStr });
+    if (period === 'all') {
+      const years = allTime.yearsWithData;
+      const subtitle = years.length ? t('stats.yearsRange', { start: years[0], end: years[years.length - 1] }) : t('stats.noData');
+      top.createDiv({ cls: 'jp-stats-hero-sub', text: subtitle });
+    }
 
     const grid = hero.createDiv({ cls: 'jp-stats-hero-kpis' });
-    this.makeStatsKPI(grid, 'file-text', `${allTime.writingDays}`, t('stats.dayUnit'), t('stats.writingDays'));
-    this.makeStatsKPI(grid, 'pencil', `${allTime.totalEntries}`, t('stats.entryUnit'), t('stats.totalEntries'));
-    this.makeStatsKPI(grid, 'mic', `${allTime.totalAudios}`, t('stats.audioUnit'), t('stats.recordings'));
-    this.makeStatsKPI(grid, 'flame', `${allTime.longestStreak}`, t('stats.dayUnit'), t('stats.longestStreak'));
+    this.makeStatsKPI(grid, 'file-text', `${summary.writingDays}`, t('stats.dayUnit'), t('stats.writingDays'));
+    this.makeStatsKPI(grid, 'pencil', `${summary.totalEntries}`, t('stats.entryUnit'), t('stats.totalEntries'));
+    this.makeStatsKPI(grid, 'mic', `${summary.totalAudios}`, t('stats.audioUnit'), t('stats.recordings'));
+    this.makeStatsKPI(grid, 'flame', `${summary.longestStreak}`, t('stats.dayUnit'), t('stats.longestStreak'));
 
+    if ((period === 'week' || period === 'month') && scoped) {
+      renderStatsPeriodChart(this.statsBodyEl, start, end, scoped.dailyMap, day => void this.openDailyNoteByDate(day));
+      return;
+    }
+    if (period === 'year') {
+      const year = start.year();
+      this.renderStatsHeatmapSection(year, this.allYearStats.get(year) ?? computeYearStats(year, [], this.plugin.settings.timestampPattern));
+      return;
+    }
     // ── Per-year heatmaps ─────────────────────────────────────────────────
     const years = [...this.allYearStats.keys()].sort((a, b) => b - a);
     for (const year of years) {

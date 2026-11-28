@@ -1844,8 +1844,32 @@ body.is-mobile .jp-tab-bar {
   display: flex;
   align-items: center;
 }
-.jp-stats-toolbar-spacer {
-  flex: 1;
+.jp-stats-periods {
+  display: flex;
+  gap: 2px;
+  margin-inline-start: auto;
+  padding: 2px;
+  background: var(--background-secondary);
+  border-radius: 8px;
+}
+.jp-stats-periods button {
+  background: transparent;
+  box-shadow: none;
+  padding: 3px 10px;
+  color: var(--text-muted);
+}
+.jp-stats-periods button[aria-pressed="true"] {
+  background: var(--background-primary);
+  color: var(--jp-stats-accent);
+  font-weight: 600;
+}
+.jp-stats-range {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  font-weight: 600;
 }
 
 /* Body container */
@@ -2895,4 +2919,55 @@ body.is-mobile .jp-tab-bar {
 .jp-side-reroll-icon svg {
   width: 13px;
   height: 13px;
+}
+
+/* Week and month stats calendar */
+.jp-stats-period-chart {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: var(--jp-stats-cell-gap, 3px);
+}
+.jp-stats-period-chart th {
+  padding: 2px 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: 500;
+  text-align: center;
+}
+.jp-stats-period-chart td {
+  padding: 0;
+}
+.jp-stats-period-chart .jp-stats-period-day {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: auto;
+  min-height: 42px;
+  padding: 3px 0;
+  border-radius: var(--radius-s);
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+.jp-stats-period-chart button.jp-stats-period-day {
+  background: color-mix(in srgb, var(--jp-stats-accent) 15%, var(--background-primary));
+  color: var(--text-normal);
+  box-shadow: none;
+  cursor: pointer;
+}
+.jp-stats-period-chart button:hover,
+.jp-stats-period-chart button:focus-visible {
+  outline: 2px solid var(--jp-stats-accent);
+  outline-offset: -2px;
+}
+.jp-stats-period-day[aria-current="date"] > :first-child {
+  text-decoration: underline;
+}
+.jp-stats-period-count {
+  font-weight: 600;
 }
