@@ -2921,53 +2921,38 @@ body.is-mobile .jp-tab-bar {
   height: 13px;
 }
 
-/* Week and month stats calendar */
-.jp-stats-period-chart {
-  width: 100%;
-  table-layout: fixed;
-  border-spacing: var(--jp-stats-cell-gap, 3px);
+/* Daily activity in week and month views. */
+.jp-period-card {
+  padding: 14px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-l);
 }
-.jp-stats-period-chart th {
-  padding: 2px 0;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  font-weight: 500;
-  text-align: center;
+.jp-period-head, .jp-period-legend { display: flex; align-items: center; }
+.jp-period-head { justify-content: space-between; margin-bottom: 14px; font-weight: 600; }
+.jp-period-legend { gap: 3px; font-size: 11px; font-weight: 400; color: var(--text-muted); }
+.jp-period-legend .jp-month-tone { width: 8px; height: 8px; border-radius: 2px; }
+.jp-week-bars, .jp-month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.jp-period-card .jp-period-day {
+  box-sizing: border-box; width: 100%; height: auto; min-width: 0; padding: 0;
+  border: 0; box-shadow: none; background: transparent; color: var(--text-normal);
+  text-align: center; font-variant-numeric: tabular-nums;
 }
-.jp-stats-period-chart td {
-  padding: 0;
-}
-.jp-stats-period-chart .jp-stats-period-day {
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: auto;
-  min-height: 42px;
-  padding: 3px 0;
-  border-radius: var(--radius-s);
-  background: var(--background-secondary);
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.3;
-}
-.jp-stats-period-chart button.jp-stats-period-day {
-  background: color-mix(in srgb, var(--jp-stats-accent) 15%, var(--background-primary));
-  color: var(--text-normal);
-  box-shadow: none;
-  cursor: pointer;
-}
-.jp-stats-period-chart button:hover,
-.jp-stats-period-chart button:focus-visible {
-  outline: 2px solid var(--jp-stats-accent);
-  outline-offset: -2px;
-}
-.jp-stats-period-day[aria-current="date"] > :first-child {
-  text-decoration: underline;
-}
-.jp-stats-period-count {
-  font-weight: 600;
-}
+.jp-period-card button.jp-period-day { cursor: pointer; }
+.jp-period-card button.jp-period-day:is(:hover,:focus-visible) { outline: 2px solid var(--jp-stats-accent); outline-offset: -2px; }
+.jp-period-weekday { color: var(--text-muted); font-size: 12px; text-align: center; }
+.jp-week-bars .jp-period-day { display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
+.jp-week-plot { height: 108px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; border-bottom: 1px solid var(--background-modifier-border); }
+.jp-week-bar { width: 45%; max-width: 28px; background: var(--jp-stats-accent); border-radius: 4px 4px 0 0; }
+.jp-week-plot > .jp-week-bar:only-child { background: var(--background-modifier-border); }
+.jp-week-count { font-size: 12px; font-weight: 600; }
+.jp-week-bars [aria-current=date] .jp-period-weekday { color: var(--jp-stats-accent); font-weight: 700; }
+.jp-month-grid .jp-period-weekday { padding-bottom: 4px; }
+.jp-month-grid .jp-period-day { display: grid; place-items: center; min-height: 32px; border-radius: 5px; font-size: 13px; }
+.jp-period-card .jp-month-tone { background: color-mix(in srgb, var(--jp-stats-accent) var(--jp-density, 0%), var(--background-secondary)); }
+.jp-month-tone.tone-1 { --jp-density: 15%; }
+.jp-month-tone.tone-2 { --jp-density: 32%; }
+.jp-month-tone.tone-3 { --jp-density: 56%; }
+.jp-period-card .jp-month-tone.tone-4 { --jp-density: 95%; color: var(--text-on-accent); }
+.jp-month-grid [aria-current=date] { box-shadow: inset 0 0 0 2px var(--jp-stats-accent); font-weight: 700; }
+.jp-period-card .is-future { opacity: 0.5; }

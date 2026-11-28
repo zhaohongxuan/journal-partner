@@ -4575,9 +4575,12 @@ export class JournalCaptureView extends ItemView {
       };
       step(-1);
       const title = period === 'year' ? start.format('YYYY') : period === 'month'
-        ? start.format(isChinese() ? 'YYYY年M月' : 'MMMM YYYY') : `${formatDate(start)} – ${formatDate(end)}`;
+        ? start.format(isChinese() ? 'YYYY年M月' : 'MMMM YYYY') : `${formatDate(start)} – ${end.year() !== start.year() ? formatDate(end) : end.format(isChinese() ? (start.month() === end.month() ? 'D日' : 'M月D日') : 'MMM D')}`;
       nav.createSpan({ text: title });
       step(1);
+    }
+    if ((period === 'week' || period === 'month') && scoped) {
+      renderStatsPeriodChart(this.statsBodyEl, period, start, end, scoped.dailyMap, day => void this.openDailyNoteByDate(day));
     }
     const hero = this.statsBodyEl.createDiv({ cls: 'jp-stats-hero' });
     const top = hero.createDiv({ cls: 'jp-stats-hero-top' });
@@ -4612,10 +4615,7 @@ export class JournalCaptureView extends ItemView {
     this.makeStatsKPI(grid, 'mic', `${summary.totalAudios}`, t('stats.audioUnit'), t('stats.recordings'));
     this.makeStatsKPI(grid, 'flame', `${summary.longestStreak}`, t('stats.dayUnit'), t('stats.longestStreak'));
 
-    if ((period === 'week' || period === 'month') && scoped) {
-      renderStatsPeriodChart(this.statsBodyEl, start, end, scoped.dailyMap, day => void this.openDailyNoteByDate(day));
-      return;
-    }
+    if (period === 'week' || period === 'month') return;
     if (period === 'year') {
       const year = start.year();
       this.renderStatsHeatmapSection(year, this.allYearStats.get(year) ?? computeYearStats(year, [], this.plugin.settings.timestampPattern));

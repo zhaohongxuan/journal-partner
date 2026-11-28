@@ -1,46 +1,48 @@
 import { moment } from 'obsidian';
-import { formatDate, t, weekdayShort } from './i18n';
-import type { DayStats } from './stats';
+import { formatDate, isChinese, t, weekdayShort } from './i18n';
+import { getHeatmapLevel, type DayStats } from './stats';
 
 export function renderStatsPeriodChart(
-  parent: HTMLElement,
-  start: moment.Moment,
-  end: moment.Moment,
-  dailyMap: Map<string, DayStats>,
-  openDay: (day: moment.Moment) => void,
+  parent: HTMLElement, period: 'week' | 'month', start: moment.Moment, end: moment.Moment,
+  dailyMap: Map<string, DayStats>, openDay: (day: moment.Moment) => void,
 ): void {
-  const table = parent.createEl('table', {
-    cls: 'jp-stats-period-chart',
-    attr: { 'aria-label': `${formatDate(start)} – ${formatDate(end)} · ${t('stats.totalEntries')}` },
-  });
-  const headings = table.createEl('thead').createEl('tr');
-  for (let weekday = 1; weekday <= 7; weekday++) {
-    headings.createEl('th', { text: weekdayShort(weekday % 7), attr: { scope: 'col' } });
+  const weekly = period === 'week';
+  const chart = parent.createDiv({ cls: 'jp-period-card' });
+  const heading = chart.createDiv({ cls: 'jp-period-head' });
+  heading.createSpan({ text: isChinese() ? '每日记录' : 'Daily entries' });
+  if (!weekly) {
+    const legend = heading.createDiv({ cls: 'jp-period-legend' });
+    legend.createSpan({ text: t('stats.legendLess') });
+    for (let level = 0; level <= 4; level++) legend.createSpan({ cls: `jp-month-tone tone-${level}` });
+    legend.createSpan({ text: t('stats.legendMore') });
   }
-
-  const body = table.createEl('tbody');
+  const grid = chart.createDiv({ cls: weekly ? 'jp-week-bars' : 'jp-month-grid' });
+  if (!weekly) {
+    for (let i = 1; i <= 7; i++) grid.createSpan({ cls: 'jp-period-weekday', text: weekdayShort(i % 7) });
+    for (let i = 1; i < start.isoWeekday(); i++) grid.createSpan({ attr: { 'aria-hidden': 'true' } });
+  }
+  const peak = Math.max(1, ...Array.from(dailyMap.values(), day => day.entryCount));
   const today = moment();
-  for (const week = start.clone().startOf('isoWeek'); week.isSameOrBefore(end, 'day'); week.add(1, 'week')) {
-    const row = body.createEl('tr');
-    for (let offset = 0; offset < 7; offset++) {
-      const cell = row.createEl('td');
-      const day = week.clone().add(offset, 'days');
-      if (day.isBefore(start, 'day') || day.isAfter(end, 'day')) continue;
-
-      const count = dailyMap.get(day.format('YYYY-MM-DD'))?.entryCount ?? 0;
-      const label = `${formatDate(day)} · ${count} ${t('stats.entryUnit')}`;
-      const dayEl = count > 0 ? cell.createEl('button', { type: 'button' }) : cell.createDiv();
-      dayEl.addClass('jp-stats-period-day');
-      dayEl.setAttr('title', label);
-      if (count > 0) {
-        dayEl.setAttr('aria-label', label);
-        dayEl.addEventListener('click', () => openDay(day.clone()));
-      } else {
-        cell.setAttr('aria-label', label);
-      }
-      if (day.isSame(today, 'day')) dayEl.setAttr('aria-current', 'date');
-      dayEl.createSpan({ text: day.format('D') });
-      dayEl.createSpan({ cls: 'jp-stats-period-count', text: String(count) });
+  for (let day = start.clone(); day.isSameOrBefore(end, 'day'); day.add(1, 'day')) {
+    const date = day.clone();
+    const count = dailyMap.get(date.format('YYYY-MM-DD'))?.entryCount ?? 0;
+    const label = `${formatDate(date)} (${count} ${t('stats.entryUnit')})`;
+    const cell = count ? grid.createEl('button', { type: 'button' }) : grid.createDiv();
+    cell.addClass('jp-period-day');
+    cell.setAttr('title', label);
+    cell.setAttr('aria-label', label);
+    if (count) cell.addEventListener('click', () => openDay(date));
+    if (date.isSame(today, 'day')) cell.setAttr('aria-current', 'date');
+    if (date.isAfter(today, 'day') && !count) cell.addClass('is-future');
+    if (weekly) {
+      const plot = cell.createDiv({ cls: 'jp-week-plot' });
+      if (count) plot.createSpan({ cls: 'jp-week-count', text: String(count) });
+      const bar = plot.createDiv({ cls: 'jp-week-bar' });
+      bar.style.height = count ? `${Math.max(3, 84 * count / peak)}px` : '2px';
+      cell.createSpan({ cls: 'jp-period-weekday', text: weekdayShort(date.day()) });
+    } else {
+      cell.addClass('jp-month-tone', `tone-${getHeatmapLevel(count)}`);
+      cell.setText(String(date.date()));
     }
   }
 }
