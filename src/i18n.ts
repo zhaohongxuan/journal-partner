@@ -170,8 +170,8 @@ const EN: Dict = {
   'timeline.matches': '{count} match(es)',
   'timeline.entries': '{count} entries',
   'timeline.oneEntry': '1 entry',
-  'timeline.daysAgo': ' · {n} day(s) ago',
-  'timeline.daysLater': ' · {n} day(s) later',
+  'timeline.daysAgo': '{n} days ago',
+  'timeline.daysLater': 'in {n} days',
   'timeline.today': 'Today',
   'timeline.yesterday': 'Yesterday',
   'timeline.tomorrow': 'Tomorrow',
@@ -594,8 +594,8 @@ const ZH: Dict = {
   'timeline.matches': '{count} 条匹配',
   'timeline.entries': '{count} 条记录',
   'timeline.oneEntry': '1 条记录',
-  'timeline.daysAgo': ' · {n} 天前',
-  'timeline.daysLater': ' · {n} 天后',
+  'timeline.daysAgo': '{n} 天前',
+  'timeline.daysLater': '{n} 天后',
   'timeline.today': '今天',
   'timeline.yesterday': '昨天',
   'timeline.tomorrow': '明天',
@@ -936,10 +936,9 @@ export function formatDate(date: Moment): string {
 /** Date heading and supporting calendar details for a timeline day. */
 export function timelineDayHeading(date: Moment, today: Moment) {
   const dayOffset = date.clone().startOf('day').diff(today.clone().startOf('day'), 'days');
-  const calendarDate = date.year() !== today.year() ? formatDate(date)
-    : isChinese() ? date.format('M月D日') : `${monthLabel(date.month())} ${date.date()}`;
-  const weekday = weekdayShort(date.day());
-  const nearby = dayOffset === 0 ? t('timeline.today') : dayOffset === -1 ? t('timeline.yesterday')
-    : dayOffset === 1 ? t('timeline.tomorrow') : undefined;
-  return nearby ? { title: nearby, detail: `${calendarDate} ${weekday}` } : { title: calendarDate, detail: weekday };
+  const relative = dayOffset === 0 ? t('timeline.today')
+    : dayOffset === -1 ? t('timeline.yesterday')
+    : dayOffset === 1 ? t('timeline.tomorrow')
+    : t(dayOffset < 0 ? 'timeline.daysAgo' : 'timeline.daysLater', { n: Math.abs(dayOffset) });
+  return { title: formatDate(date), detail: `${weekdayShort(date.day())} ${relative}` };
 }
