@@ -140,7 +140,7 @@ export class TodayTodos extends Component {
     this.contentEl.empty();
   }
 
-  private paintHeader(file: TFile | null, remaining = 0): void {
+  private paintHeader(remaining = 0): void {
     this.clearRenderedContent();
     const head = this.contentEl.createDiv({ cls: 'jp-todo-head' });
     setIcon(head.createSpan({ cls: 'jp-todo-icon' }), 'list-todo');
@@ -178,16 +178,7 @@ export class TodayTodos extends Component {
     this.addToggle.addEventListener('click', () => {
       if (!this.busy) this.setComposerOpen(!this.composerOpen);
     });
-    if (file) {
-      const open = actions.createEl('button', {
-        cls: 'jp-todo-open',
-        attr: { type: 'button', 'aria-label': t('todo.openNote'), title: t('todo.openNote') },
-      });
-      setIcon(open, 'arrow-up-right');
-      open.addEventListener('click', () => {
-        void this.app.workspace.getLeaf(false).openFile(file);
-      });
-    }
+
   }
 
   /** A card-local override; changing the global default starts a new override. */
@@ -261,7 +252,7 @@ export class TodayTodos extends Component {
       if (snapshot === this.snapshot) return;
       this.snapshot = snapshot;
       const remaining = todos.filter(todo => !todo.completed).length;
-      this.paintHeader(file, remaining);
+      this.paintHeader(remaining);
       const visible = todos.filter(todo => showCompleted || !todo.completed);
       if (!file || visible.length === 0) {
         this.contentEl.createDiv({
@@ -299,7 +290,7 @@ export class TodayTodos extends Component {
       if (this.closed || generation !== this.generation) return;
       console.error('[Journal Partner] reading today TODOs failed', err);
       this.snapshot = '';
-      this.paintHeader(null);
+      this.paintHeader();
       this.contentEl.createDiv({ cls: 'jp-todo-empty', text: t('todo.readFailed') });
     }
   }

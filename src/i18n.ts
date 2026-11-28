@@ -68,10 +68,10 @@ const EN: Dict = {
   'common.folderPlaceholder': 'Pick or search a folder path',
 
   // ── Tab / view names ───────────────────────────────────────────────────
-  'tab.capture': 'Journal Partner',
-  'tab.review': 'Random Review',
+  'tab.capture': 'Capture',
+  'tab.review': 'Random',
   'tab.favorites': 'Favorites',
-  'tab.stats': 'Yearly Stats',
+  'tab.stats': 'Stats',
   'workspace.journal': 'Daily notes',
 
   // ── Wide-layout side panel ─────────────────────────────────────────────
@@ -170,11 +170,11 @@ const EN: Dict = {
   'timeline.matches': '{count} match(es)',
   'timeline.entries': '{count} entries',
   'timeline.oneEntry': '1 entry',
-  'timeline.daysAgo': ' · {n} day(s) ago',
-  'timeline.daysLater': ' · {n} day(s) later',
-  'timeline.today': ' · Today',
-  'timeline.yesterday': ' · Yesterday',
-  'timeline.tomorrow': ' · Tomorrow',
+  'timeline.daysAgo': '{n} days ago',
+  'timeline.daysLater': 'in {n} days',
+  'timeline.today': 'Today',
+  'timeline.yesterday': 'Yesterday',
+  'timeline.tomorrow': 'Tomorrow',
   'timeline.weekdayZh': ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][0],
 
   // ── Review mode ────────────────────────────────────────────────────────
@@ -192,6 +192,12 @@ const EN: Dict = {
 
   // ── Stats ──────────────────────────────────────────────────────────────
   'stats.loading': 'Loading journal data…',
+  'stats.week': 'Week',
+  'stats.month': 'Month',
+  'stats.year': 'Year',
+  'stats.all': 'All time',
+  'stats.previous': 'Previous period',
+  'stats.next': 'Next period',
   'stats.noData': 'No data',
   'stats.tenThousand': 'k',
   'stats.tenThousandWord': 'k words',
@@ -233,6 +239,11 @@ const EN: Dict = {
   'settings.autoTimestampDesc': 'Pressing Enter inside the Journal section inserts the current time on the new line',
   'settings.pattern': 'Match regex',
   'settings.patternDesc': 'Regex for timestamp detection, default \\d{2}:\\d{2} (HH:MM)',
+  'settings.timelineTheme': 'Timeline theme',
+  'settings.timelineThemeBubble': 'Bubbles (default)',
+  'settings.timelineThemeCard': 'Minimal cards',
+  'settings.hideMobileNavbar': 'Hide Obsidian’s mobile navigation bar',
+  'settings.hideMobileNavbarDesc': 'Hide the bottom navigation bar while Journal Partner is active.',
   'settings.sortOrder': 'Sort order',
   'settings.sortOrderDesc': 'Order of journal entries in the timeline',
   'settings.sortDesc': 'Newest first (default)',
@@ -487,10 +498,10 @@ const ZH: Dict = {
   'common.folderPlaceholder': '选择或搜索文件夹路径',
 
   // ── Tab / view names ───────────────────────────────────────────────────
-  'tab.capture': 'Journal Partner',
-  'tab.review': '随机回顾',
+  'tab.capture': '速记',
+  'tab.review': '随机',
   'tab.favorites': '收藏',
-  'tab.stats': '年度统计',
+  'tab.stats': '统计',
   'workspace.journal': '日常记录',
 
   // ── Wide-layout side panel ─────────────────────────────────────────────
@@ -589,11 +600,11 @@ const ZH: Dict = {
   'timeline.matches': '{count} 条匹配',
   'timeline.entries': '{count} 条记录',
   'timeline.oneEntry': '1 条记录',
-  'timeline.daysAgo': ' · {n} 天前',
-  'timeline.daysLater': ' · {n} 天后',
-  'timeline.today': ' · 今天',
-  'timeline.yesterday': ' · 昨天',
-  'timeline.tomorrow': ' · 明天',
+  'timeline.daysAgo': '{n} 天前',
+  'timeline.daysLater': '{n} 天后',
+  'timeline.today': '今天',
+  'timeline.yesterday': '昨天',
+  'timeline.tomorrow': '明天',
 
   // ── Review mode ────────────────────────────────────────────────────────
   'review.noPastNotes': '还没有过去的日记可以回顾',
@@ -610,6 +621,12 @@ const ZH: Dict = {
 
   // ── Stats ──────────────────────────────────────────────────────────────
   'stats.loading': '正在加载日记数据…',
+  'stats.week': '周',
+  'stats.month': '月',
+  'stats.year': '年',
+  'stats.all': '总览',
+  'stats.previous': '上一时段',
+  'stats.next': '下一时段',
   'stats.noData': '暂无数据',
   'stats.tenThousand': '万',
   'stats.tenThousandWord': '万字',
@@ -681,6 +698,11 @@ const ZH: Dict = {
   'settings.autoTimestampDesc': '在 Journal 区块内按回车时，自动在新行插入当前时间',
   'settings.pattern': '匹配正则',
   'settings.patternDesc': '识别时间戳的正则表达式，默认 \\d{2}:\\d{2}（HH:MM）',
+  'settings.timelineTheme': '时间线主题',
+  'settings.timelineThemeBubble': '气泡（默认）',
+  'settings.timelineThemeCard': '简约卡片',
+  'settings.hideMobileNavbar': '隐藏 Obsidian 移动端底部工具栏',
+  'settings.hideMobileNavbarDesc': '使用 Journal Partner 时隐藏底部导航栏。',
   'settings.sortOrder': '排序方式',
   'settings.sortOrderDesc': '时间线中日记条目的排列顺序',
   'settings.sortDesc': '最新在上（默认）',
@@ -923,16 +945,12 @@ export function formatDate(date: Moment): string {
     : date.format('MMM D, YYYY');
 }
 
-/** Relative day suffix used by date headers ("· 3 天前" / "· 3 days ago"). */
-export function relativeDayLabel(diff: number): string {
-  if (isChinese()) {
-    if (diff === 0) return ' · 今天';
-    if (diff === -1) return ' · 昨天';
-    if (diff === 1) return ' · 明天';
-    return diff < 0 ? ` · ${-diff} 天前` : ` · ${diff} 天后`;
-  }
-  if (diff === 0) return ' · Today';
-  if (diff === -1) return ' · Yesterday';
-  if (diff === 1) return ' · Tomorrow';
-  return diff < 0 ? ` · ${-diff} day(s) ago` : ` · ${diff} day(s) later`;
+/** Date heading and supporting calendar details for a timeline day. */
+export function timelineDayHeading(date: Moment, today: Moment) {
+  const dayOffset = date.clone().startOf('day').diff(today.clone().startOf('day'), 'days');
+  const relative = dayOffset === 0 ? t('timeline.today')
+    : dayOffset === -1 ? t('timeline.yesterday')
+    : dayOffset === 1 ? t('timeline.tomorrow')
+    : t(dayOffset < 0 ? 'timeline.daysAgo' : 'timeline.daysLater', { n: Math.abs(dayOffset) });
+  return { title: formatDate(date), detail: `${weekdayShort(date.day())} ${relative}` };
 }

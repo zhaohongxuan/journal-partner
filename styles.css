@@ -204,8 +204,7 @@
 .jp-todo-head-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .jp-todo-timeline-toggle,
 .jp-todo-visibility-toggle,
-.jp-todo-add-toggle,
-.jp-todo-open {
+.jp-todo-add-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -221,15 +220,13 @@
 }
 .jp-todo-timeline-toggle:hover,
 .jp-todo-visibility-toggle:hover,
-.jp-todo-add-toggle:hover,
-.jp-todo-open:hover { background: var(--background-modifier-hover); }
+.jp-todo-add-toggle:hover { background: var(--background-modifier-hover); }
 .jp-todo-add-toggle[aria-expanded="true"] { color: var(--jp-tl-dot); background: var(--background-modifier-hover); }
 .jp-todo-timeline-toggle[aria-pressed="true"],
 .jp-todo-visibility-toggle[aria-pressed="true"] { color: var(--jp-tl-dot); background: var(--background-modifier-hover); }
 .jp-todo-timeline-toggle svg,
 .jp-todo-visibility-toggle svg,
-.jp-todo-add-toggle svg,
-.jp-todo-open svg { width: 15px; height: 15px; }
+.jp-todo-add-toggle svg { width: 15px; height: 15px; }
 .jp-todo-list {
   max-height: 240px;
   margin-top: 6px;
@@ -391,8 +388,13 @@
 }
 
 /* ── Selected-tag chips (status strip above the textarea) ──────────────── */
+.jp-tag-chips:empty {
+  display: none;
+}
 .jp-tag-chips {
+  position: relative;
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 8px;
@@ -561,8 +563,7 @@
 }
 
 /* ── Preset-tag picker ──────────────────────────────────────────────────── */
-/* Floats just below the textarea (input wrapper is the positioning context),
-   so it sits above the action row regardless of textarea height. */
+/* Position the picker by the capture action row. */
 .jp-tag-picker {
   position: absolute;
   top: calc(100% + 6px);
@@ -848,17 +849,27 @@
   justify-content: space-between;
   margin-top: 10px;
 }
-.jp-capture-submit {
-  padding: 6px 18px;
+button.jp-capture-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
   background: color-mix(in srgb, var(--jp-tl-dot) 14%, var(--background-primary));
   color: var(--jp-tl-dot);
   border: 1px solid color-mix(in srgb, var(--jp-tl-dot) 28%, transparent);
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.03em;
   cursor: pointer;
   transition: background-color 0.15s ease, transform 0.05s ease, box-shadow 0.15s ease;
+}
+.jp-capture-submit svg {
+  display: block;
+  width: 13px;
+  height: 13px;
 }
 .jp-capture-submit:hover {
   background: color-mix(in srgb, var(--jp-tl-dot) 22%, var(--background-primary));
@@ -1246,7 +1257,6 @@
   opacity: 0.6;
 }
 .jp-timeline-entry.jp-entry-task.jp-task-completed .jp-timeline-entry-head .jp-timestamp {
-  text-decoration: line-through;
   opacity: 0.6;
 }
 
@@ -1333,11 +1343,115 @@
   letter-spacing: 0.02em;
   line-height: 1.4;
 }
+.jp-day-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+.jp-day-detail {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+  letter-spacing: normal;
+}
 .jp-timeline-header-sub {
   margin-top: 2px;
   font-size: 12.5px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.jp-timeline-theme-card .jp-entry-actions {
+  flex-wrap: wrap;
+  gap: 2px;
+}
+body.is-mobile.jp-hide-mobile-navbar .mobile-navbar,
+body.is-mobile:has(.jp-capture-root .jp-capture-input:focus-within) :is(.mobile-toolbar, .mobile-toolbar-spacer) {
+  display: none;
+}
+
+/* Card theme for daily entries, search results and favorites. */
+.jp-timeline-theme-card .jp-timeline {
+  padding-left: 0;
+}
+.jp-timeline-theme-card .jp-timeline::before,
+.jp-timeline-theme-card .jp-timeline-entry-head::before,
+.jp-timeline-theme-card .jp-timeline-entry-head .jp-timestamp::after {
+  content: none;
+}
+.jp-timeline-theme-card .jp-timeline-dot {
+  display: none;
+}
+.jp-timeline-theme-card .jp-timeline-entry:not(.jp-timeline-entry--header) {
+  padding: 12px 16px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  background: var(--background-primary);
+}
+.jp-timeline-theme-card .jp-timeline-entry.jp-entry-task {
+  border-inline-start: 3px solid var(--interactive-accent);
+}
+.jp-timeline-theme-card .jp-timeline-entry.jp-task-completed {
+  border-inline-start-color: var(--background-modifier-border);
+}
+.jp-timeline-theme-card .jp-task-icon svg {
+  color: var(--text-accent);
+}
+.jp-card-tags,
+.jp-timeline-theme-card .jp-entry-inline-tag {
+  display: none;
+}
+.jp-timeline-theme-card .jp-card-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  gap: 4px;
+}
+.jp-card-tags .jp-card-tag {
+  height: auto;
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: 999px;
+  box-shadow: none;
+  background: var(--tag-background);
+  color: var(--tag-color);
+  font-size: var(--font-ui-smaller);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.jp-timeline-theme-card .jp-timeline-entry-head {
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-bottom: 8px;
+}
+.jp-timeline-theme-card .jp-timeline-entry-head .jp-timestamp {
+  padding: 2px 8px;
+  border-radius: 999px;
+  box-shadow: none;
+  font-variant-numeric: tabular-nums;
+}
+.jp-timeline-theme-card .jp-timeline .jp-timeline-entry > .jp-timeline-bubble {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.jp-timeline-theme-card .jp-fav-row:hover {
+  cursor: pointer;
+  border-color: var(--background-modifier-border-hover);
+}
+.jp-timeline-theme-card .jp-timeline-entry--header {
+  margin-bottom: 8px;
+}
+.jp-timeline-theme-card .jp-timeline-header-card {
+  padding: 0 0 6px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.is-mobile .jp-timeline-theme-card .jp-timeline-entry:not(.jp-timeline-entry--header) {
+  padding: 10px 12px;
 }
 
 /* Markdown rendered body — flatten paragraph margins so bubbles stay tight */
@@ -1413,18 +1527,6 @@
   font-size: 11.5px;
   color: var(--text-faint);
   letter-spacing: 0.05em;
-}
-
-/* ── Mobile navbar hide (常驻隐藏) ─────────────────────────────────────────
-   Hides Obsidian's bottom navbar for the whole time the capture view is open
-   (body class toggled by capture-view.ts onOpen/onClose). `display: none`
-   removes it from layout — the view's own sticky bottom tab bar replaces it
-   and its sticky baseline must sit at the actual viewport bottom. */
-.is-mobile .mobile-navbar {
-  transition: transform 0.22s ease, opacity 0.22s ease;
-}
-.is-mobile.jp-hide-mobile-toolbar .mobile-navbar {
-  display: none;
 }
 
 /* ── Delete confirm modal ─────────────────────────────────────────────────
@@ -1543,27 +1645,31 @@
 
 /* ── Tab bar (capture / stats) ──────────────────────────────────────────── */
 
-/* Tabs sit at the very top of the view, above the input card / stats
-   toolbar. Pill-shaped buttons with icon + short label; the active one
-   wears a soft accent background to make the current pane obvious. */
-/* Tab bar — each button reuses Obsidian's native `.clickable-icon` class so
-   shape/hover/colour come from the current theme. We only own the strip
-   layout (left-aligned, separated) and the active-tab indicator. */
 .jp-tab-bar {
   display: flex;
-  justify-content: flex-start;
+  flex-shrink: 0;
   align-items: center;
   gap: 2px;
-  /* 顶部内边距：此前的 12px 是为 sticky 头部让路（避免吸附时滚动内容从 root
-     顶部 padding 区漏出）。sticky 已移除，这里只留一点呼吸空间。 */
-  padding: 6px 0 0;
+  overflow-x: auto;
+  padding-top: 4px;
   margin-bottom: 6px;
+  border-bottom: 1px solid var(--background-modifier-border);
 }
-/* `.clickable-icon` already sizes the button and centres the icon; we just
-   pin a fixed height so the strip lines up with its bottom border. */
+body.is-mobile .view-content.jp-capture-root {
+  padding-top: 0;
+}
+body.is-mobile .jp-tab-bar {
+  padding-top: 0;
+}
 .jp-tab-btn.clickable-icon {
-  height: 30px;
-  border-radius: 6px;
+  flex: none;
+  gap: 4px;
+  width: auto;
+  min-height: 38px;
+  padding: 4px 6px;
+  font-size: var(--font-ui-small);
+  white-space: nowrap;
+  border-radius: 0;
 }
 .jp-tab-btn-icon {
   display: inline-flex;
@@ -1574,91 +1680,12 @@
   width: 17px;
   height: 17px;
 }
-/* Active tab — tinted background + accent text, matching Obsidian's selected
-   sidebar-tab look (the coloured "pressed" icon state). */
-.jp-tab-btn.is-active {
+.jp-tab-bar .jp-tab-btn.clickable-icon.is-active {
+  background: transparent;
   color: var(--icon-color);
-  background: var(--background-modifier-hover);
-  box-shadow: inset 0 0 0 1px var(--background-modifier-border);
+  box-shadow: inset 0 -2px var(--interactive-accent);
 }
 
-/* ── Floating bottom dock (tab bar) ────────────────────────────────────────
-   On ALL platforms the tab bar floats centered at the bottom of the viewport.
-   On mobile the native `.mobile-navbar` is hidden (see above); desktop has
-   none. `position: fixed` pins it to the viewport bottom; it slides away on
-   scroll down (via `.jp-tab-bar-hidden`, toggled by capture-view.ts) and
-   returns on scroll up. */
-.jp-capture-root {
-  /* Let the scroller reach content under the floating tab bar. */
-  padding-bottom: calc(88px + env(safe-area-inset-bottom));
-}
-.jp-tab-bar {
-  position: fixed;
-  /* Floating, not docked to the edge — hover above the bottom. */
-  bottom: calc(24px + env(safe-area-inset-bottom));
-  left: 50%;
-  z-index: 7; /* above the back-to-top button (6) */
-  /* Center horizontally via translateX(-50%); the hide animation reuses the
-     X offset and adds Y — see .jp-tab-bar-hidden below. */
-  transform: translateX(-50%);
-  display: flex;
-  justify-content: center; /* centered */
-  align-items: center;
-  gap: 4px;
-  margin: 0;
-  /* Dock-style pill: compact, floating, translucent with a frosted blur. */
-  width: fit-content;
-  max-width: 92vw;
-  padding: 6px 10px;
-  background: color-mix(in srgb, var(--background-primary) 65%, transparent);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
-  border: 1px solid var(--background-modifier-border);
-  /* Half-height radius: a rounded rectangle that hugs the circular buttons,
-     so the bar's corner matches the button circles (no pill-vs-circle clash). */
-  border-radius: 26px;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
-  transition: transform 0.22s ease, opacity 0.22s ease, visibility 0.22s ease;
-  will-change: transform, opacity;
-}
-.jp-tab-bar.jp-tab-bar-hidden {
-  /* Root fix: transform alone can't guarantee full off-screen removal — the
-     bar floats above the bottom (16px + safe-area inset), so a percentage
-     translate may leave part of it visible. `visibility: hidden` + opacity 0
-     removes it from rendering entirely, however much it needs to move. */
-  transform: translate(-50%, 110%);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-/* Dock buttons — circular touch targets. Compact on desktop. */
-.jp-tab-btn.clickable-icon.nav-action-button {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  flex: 0 0 auto;
-  max-width: none;
-}
-/* Bigger icons inside the dock buttons. */
-.jp-tab-btn-icon svg {
-  width: 18px;
-  height: 18px;
-}
-/* Mobile: roomier dock + touch targets. */
-.is-mobile .jp-tab-bar {
-  bottom: calc(4px + env(safe-area-inset-bottom));
-  gap: 6px;
-  padding: 8px 14px;
-  border-radius: 34px;
-}
-.is-mobile .jp-tab-btn.clickable-icon.nav-action-button {
-  width: 52px;
-  height: 52px;
-}
-.is-mobile .jp-tab-btn-icon svg {
-  width: 22px;
-  height: 22px;
-}
 /* Search bar — appears below tab bar when search tab is active */
 .jp-search-bar {
   display: flex;
@@ -1701,9 +1728,6 @@
   padding: 0 1px;
   font-weight: 600;
 }
-/* Tab buttons are styled together with .jp-tab-bar above (native underline
-   style). The old icon-only circular variant is fully replaced. */
-
 /* Pane containers — capture pane keeps its existing layout; stats pane
    stacks toolbar + body vertically. */
 .jp-pane {
@@ -1764,11 +1788,6 @@
   width: 18px;
   height: 18px;
 }
-/* 底部悬浮 dock tab 栏约 68px 高。scroll-top 按钮浮在 tab 栏上方。 */
-.jp-scroll-top-btn {
-  bottom: calc(92px + env(safe-area-inset-bottom));
-}
-
 /* ── Random review pane ───────────────────────────────────────────────────── */
 
 .jp-review-header {
@@ -1825,8 +1844,32 @@
   display: flex;
   align-items: center;
 }
-.jp-stats-toolbar-spacer {
-  flex: 1;
+.jp-stats-periods {
+  display: flex;
+  gap: 2px;
+  margin-inline-start: auto;
+  padding: 2px;
+  background: var(--background-secondary);
+  border-radius: 8px;
+}
+.jp-stats-periods button {
+  background: transparent;
+  box-shadow: none;
+  padding: 3px 10px;
+  color: var(--text-muted);
+}
+.jp-stats-periods button[aria-pressed="true"] {
+  background: var(--background-primary);
+  color: var(--jp-stats-accent);
+  font-weight: 600;
+}
+.jp-stats-range {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  font-weight: 600;
 }
 
 /* Body container */
@@ -2587,9 +2630,7 @@
   min-width: 180px;
 }
 
-/* ── Desktop workspace: writing + actionable cards ─────────────────────────
-   The desktop sidebar holds every tool; compact views keep the bottom dock. */
-.jp-tab-btn-label,
+/* ── Desktop workspace: writing + actionable cards ────────────────────── */
 .jp-tab-btn.jp-desktop-search {
   display: none;
 }
@@ -2644,7 +2685,7 @@
   padding: 15px 16px;
 }
 
-/* Desktop tools live in cards; the compact dock is not part of this layout. */
+/* The wide workspace provides navigation through its sidebar cards. */
 .jp-capture-root.jp-layout-wide .jp-tab-bar { display: none; }
 /* Flatten only the static card wrapper so the heatmap can lead the live
    planning widgets while stats refreshes leave their controls untouched. */
@@ -2879,3 +2920,48 @@
   width: 13px;
   height: 13px;
 }
+
+/* Daily activity in week and month views. */
+.jp-period-card {
+  padding: 14px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-l);
+}
+.jp-period-head, .jp-period-legend { display: flex; align-items: center; }
+.jp-period-head { justify-content: space-between; margin-bottom: 14px; font-weight: 600; }
+.jp-period-legend { gap: 3px; font-size: 11px; font-weight: 400; color: var(--text-muted); }
+.jp-period-legend .jp-month-tone { width: 8px; height: 8px; border-radius: 50%; }
+.jp-week-bars, .jp-month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.jp-period-card .jp-period-day {
+  box-sizing: border-box; width: 100%; height: auto; min-width: 0; padding: 0;
+  border: 0; box-shadow: none; background: transparent; color: var(--text-normal);
+  text-align: center; font-variant-numeric: tabular-nums;
+}
+.jp-period-card button.jp-period-day { cursor: pointer; }
+.jp-period-card button.jp-period-day:is(:hover,:focus-visible) { outline: 2px solid var(--jp-stats-accent); outline-offset: -2px; }
+.jp-period-weekday { color: var(--text-muted); font-size: 12px; text-align: center; }
+.jp-week-bars .jp-period-day { display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
+.jp-week-plot { height: 108px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; border-bottom: 1px solid var(--background-modifier-border); }
+.jp-week-bar { width: 45%; max-width: 28px; background: var(--jp-stats-accent); border-radius: 4px 4px 0 0; }
+.jp-week-plot > .jp-week-bar:only-child { background: var(--background-modifier-border); }
+.jp-week-count { font-size: 12px; font-weight: 600; }
+.jp-week-bars [aria-current=date] .jp-period-weekday { color: var(--jp-stats-accent); font-weight: 700; }
+.jp-month-grid .jp-period-weekday { padding-bottom: 4px; }
+.jp-month-grid .jp-period-day { display: flex; align-items: center; justify-content: center; min-height: 32px; border-radius: 5px; font-size: 13px; }
+.jp-period-card .jp-month-tone { background: color-mix(in srgb, var(--jp-stats-accent) var(--jp-density, 0%), var(--background-secondary)); }
+.jp-month-tone.tone-1 { --jp-density: 15%; }
+.jp-month-tone.tone-2 { --jp-density: 32%; }
+.jp-month-tone.tone-3 { --jp-density: 56%; }
+.jp-period-card .jp-month-tone.tone-4 { --jp-density: 95%; color: var(--text-on-accent); }
+.jp-month-grid .jp-month-tone {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  max-width: 100%;
+  aspect-ratio: 1;
+  line-height: 1;
+  border-radius: 50%;
+}
+.jp-month-grid [aria-current=date] .jp-month-tone { box-shadow: inset 0 0 0 2px var(--jp-stats-accent); font-weight: 700; }
+.jp-period-card .is-future { opacity: 0.5; }
