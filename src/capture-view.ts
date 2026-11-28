@@ -98,11 +98,6 @@ import {
 
 export const CAPTURE_VIEW_TYPE = 'journal-partner-capture-view';
 
-/** Below this viewport height (px) the floating dock auto-hides so it can't
- *  cover content in a short window (e.g. the view dragged into a small
- *  popout). Desktop main window / sidebars are far taller. */
-const SHORT_WINDOW_DOCK_THRESHOLD = 420;
-
 /**
  * Dead band around the wide-layout breakpoint, in px.
  *
@@ -214,16 +209,9 @@ export class JournalCaptureView extends ItemView {
   /** Capture text input — embedded Live Preview editor (textarea fallback). */
   private input!: CaptureInput;
   private submitBtn!: HTMLButtonElement;
+  private submitLabel!: HTMLSpanElement;
   private taskBtn!: HTMLButtonElement;
   private isTaskMode = false;
-  /** True while the view's window is shorter than {@link SHORT_WINDOW_DOCK_THRESHOLD}
-   *  — the floating dock is then force-hidden so it can't cover content. */
-  private isShortWindow = false;
-  /** Poll timer for the short-window dock auto-hide. A ResizeObserver cannot
-   *  cross window realms — once the view is dragged into a popout, an observer
-   *  created in the main window silently stops firing. Reading clientHeight on
-   *  a timer works in any realm, so we use that instead. */
-  private shortWindowPollTimer: number | null = null;
   /** Pending timers from {@link focusInputOnOpen}. Cleared on close / when the
    *  input is already focused, so we never steal focus long after opening. */
   private autoFocusTimers: number[] = [];
@@ -379,8 +367,6 @@ export class JournalCaptureView extends ItemView {
     }
   }
 
-  // ── Mobile navbar auto-hide (常驻隐藏：视图打开期间隐藏) ──
-
   constructor(leaf: WorkspaceLeaf, plugin: JournalPartnerPlugin) {
     super(leaf);
     this.plugin = plugin;
@@ -398,13 +384,17 @@ export class JournalCaptureView extends ItemView {
     return 'feather';
   }
 
+  applyTimelineTheme(): void {
+    this.contentEl.toggleClass('jp-timeline-theme-card', this.plugin.settings.timelineTheme === 'card');
+  }
+
   async onOpen(): Promise<void> {
     const root = this.containerEl.children[1];
     root.empty();
     root.addClass('jp-capture-root');
+    this.applyTimelineTheme();
 
-    // Shared navigation: a floating dock in compact views, a persistent
-    // workspace sidebar on desktop wide views. Lives outside both panes.
+    // Shared navigation moves from the compact header into the wide sidebar.
     this.buildTabBar(root as HTMLElement);
 
     // Capture pane (default visible)
@@ -499,8 +489,6 @@ export class JournalCaptureView extends ItemView {
 
     await this.fullRebuild();
     this.setupIntersectionObserver();
-    this.setupMobileToolbarAutoHide();
-    this.setupShortWindowDockAutoHide();
     this.setupScrollTopButton();
     this.setupResponsiveLayout();
 
@@ -598,12 +586,7 @@ export class JournalCaptureView extends ItemView {
     }
     this.sidePanelEl = null;
     this.sidePanelCardsEl = null;
-    if (this.shortWindowPollTimer !== null) {
-      window.clearInterval(this.shortWindowPollTimer);
-      this.shortWindowPollTimer = null;
-    }
     this.clearAutoFocusTimers();
-    this.teardownMobileToolbarAutoHide();
     this.disposeDays();
     this.containerEl.children[1].empty();
   }
@@ -615,7 +598,7 @@ export class JournalCaptureView extends ItemView {
       cls: 'jp-tab-bar',
       attr: { 'aria-label': 'Journal Partner' },
     });
-    this.captureTabBtn = this.makeTabBtn('feather', t('workspace.journal'), true);
+    this.captureTabBtn = this.makeTabBtn('feather', t('tab.capture'), true);
     this.captureTabBtn.addEventListener('click', () => {
       this.switchTab('capture');
       // Leaving any non-daily timeline mode (review/search/tag) back to the
@@ -628,10 +611,7 @@ export class JournalCaptureView extends ItemView {
       this.focusInputOnOpen(true);
     });
 
-    // 随机回顾 — random-day review. Lives here (top tab bar) so it appears
-    // in the mobile dock AND the desktop top tab bar. It switches to the
-    // capture pane first, then enters review mode.
-    this.reviewTabBtn = this.makeTabBtn('dice', t('tab.review'), false);
+    this.reviewTabBtn = this.makeTabBtn('shuffle', t('tab.review'), false);
     this.reviewTabBtn.addEventListener('click', () => {
       // No capture rebuild: entering the mode replaces the timeline anyway,
       // and a rebuild in flight would reset the mode back to `daily`.
@@ -664,13 +644,6 @@ export class JournalCaptureView extends ItemView {
     });
   }
 
-  /**
-   * Build one icon-only tab button. Reuses Obsidian's native `.clickable-icon`
-   * class — the same class Obsidian uses for its sidebar tab headers and
-   * toolbar icon buttons — so the look (shape, hover, active state, colours)
-   * is owned entirely by the current theme and adapts to light/dark/custom
-   * themes automatically. We only add `.jp-tab-btn` for our own layout hooks.
-   */
   private makeTabBtn(icon: string, label: string, active: boolean): HTMLButtonElement {
     const btn = this.tabBarEl.createEl('button', {
       cls: `clickable-icon jp-tab-btn${active ? ' is-active' : ''}`,
@@ -720,18 +693,7 @@ export class JournalCaptureView extends ItemView {
     this.syncStatsExpanded();
   }
 
-  /**
-   * Keep the dock/tab-bar active-state in sync with the current tab AND the
-   * capture timeline mode — a single source of truth so at most ONE dock
-   * button is highlighted at any time.
-   *
-   * The capture tab's button is highlighted only in its "home" state
-   * (capture tab + daily timeline). Snapshot modes (review/search/tag) are
-   * capture-pane sub-modes and highlight their own button instead — so the
-   * capture button must NOT stay lit while e.g. review is active. The stats
-   * tab is its own highlight; review/search belong to the capture pane, so
-   * they are cleared whenever the user is on the stats tab.
-   */
+  /** Highlight the action for the current pane and timeline mode. */
   private updateTabBtnStates() {
     const isStats = this.currentTab === 'stats';
     const setActive = (button: HTMLButtonElement, active: boolean) => {
@@ -809,7 +771,10 @@ export class JournalCaptureView extends ItemView {
     if (wide !== this.isWideLayout) {
       this.isWideLayout = wide;
       root.toggleClass('jp-layout-wide', wide);
-      this.tabBarEl.toggleClass('jp-tab-bar-hidden', !wide && (this.isShortWindow || root.scrollTop > 8));
+      const journalLabel = wide ? t('workspace.journal') : t('tab.capture');
+      this.captureTabBtn.querySelector('.jp-tab-btn-label')?.setText(journalLabel);
+      this.captureTabBtn.setAttr('aria-label', journalLabel);
+      this.captureTabBtn.title = journalLabel;
       if (wide) {
         if (this.sidePanelEl && this.sidePanelCardsEl) {
           this.sidePanelEl.insertBefore(this.tabBarEl, this.sidePanelCardsEl);
@@ -1106,35 +1071,30 @@ export class JournalCaptureView extends ItemView {
       evt.stopPropagation();
       void this.toggleFavorite(day, entry, fav);
     });
-    const addAction = (icon: string, label: string, onClick: () => void) => {
+    for (const action of this.entryActions(day, entry)) {
       const button = actions.createEl('button', {
         cls: 'jp-entry-action',
-        attr: { type: 'button', 'aria-label': label, title: label },
+        attr: { type: 'button', 'aria-label': action.label, title: action.label },
       });
-      setIcon(button, icon);
+      setIcon(button, action.icon);
       button.addEventListener('click', evt => {
         evt.stopPropagation();
-        onClick();
+        action.run();
       });
-    };
-    addAction('copy', t('common.copy'), () => { void this.copyEntry(entry); });
-    addAction('share-2', t('share.open'), () => {
-      new ShareCardModal(this.app, entry, day.date.format('YYYY-MM-DD'), day.filePath ?? '', {
-        template: this.plugin.settings.shareCardTemplate,
-        author: this.plugin.settings.shareCardAuthor,
-      }, async preferences => {
-        if (this.plugin.settings.shareCardTemplate === preferences.template
-          && this.plugin.settings.shareCardAuthor === preferences.author) return;
-        this.plugin.settings.shareCardTemplate = preferences.template;
-        this.plugin.settings.shareCardAuthor = preferences.author;
-        await this.plugin.saveSettings();
-      }).open();
-    });
-    addAction('pencil', t('common.edit'), () => { void this.openEditEntry(day, entry); });
-    addAction('trash-2', t('menu.deleteMemo'), () => {
-      const audioPaths = extractAudioEmbeds(entry.text);
-      this.confirmAndDelete(day, entry, audioPaths.length > 0 ? 'memo+audio' : 'memo', audioPaths);
-    });
+    }
+  }
+
+  private shareEntry(day: DaySection, entry: JournalEntry): void {
+    new ShareCardModal(this.app, entry, day.date.format('YYYY-MM-DD'), day.filePath ?? '', {
+      template: this.plugin.settings.shareCardTemplate,
+      author: this.plugin.settings.shareCardAuthor,
+    }, async preferences => {
+      if (this.plugin.settings.shareCardTemplate === preferences.template
+        && this.plugin.settings.shareCardAuthor === preferences.author) return;
+      this.plugin.settings.shareCardTemplate = preferences.template;
+      this.plugin.settings.shareCardAuthor = preferences.author;
+      await this.plugin.saveSettings();
+    }).open();
   }
 
   /** Add or remove `entry` from the favorites list and persist. */
@@ -1214,6 +1174,7 @@ export class JournalCaptureView extends ItemView {
 
     // Version stamp — any newer call invalidates this one
     const version = ++this.searchVersion;
+    this.loadingMore = false;
 
     this.disposeDays();
     this.timelineEl.empty();
@@ -1271,6 +1232,7 @@ export class JournalCaptureView extends ItemView {
 
         try {
           const content = await this.app.vault.cachedRead(file);
+          if (this.searchVersion !== version || this.timelineMode !== mode) return;
           const section = findSection(
             content,
             this.plugin.settings.targetHeading,
@@ -1322,7 +1284,7 @@ export class JournalCaptureView extends ItemView {
       // this is a no-op since rows were already matched by tag).
       this.applyEntryFilter();
     } finally {
-      this.loadingMore = false;
+      if (this.searchVersion === version && this.timelineMode === mode) this.loadingMore = false;
     }
   }
 
@@ -1379,8 +1341,8 @@ export class JournalCaptureView extends ItemView {
       // Render markdown first, then highlight keywords in the resulting DOM
       // text nodes. Empty query (tag mode) skips highlighting.
       void MarkdownRenderer.render(this.app, entry.text, bubble, sourcePath, day.scope).then(() => {
-        this.hookUpLinks(bubble, sourcePath);
         if (query.length > 0) this.highlightKeyword(bubble, query);
+        this.finishEntryRender(head, bubble, sourcePath);
       });
 
       const openMenu = (evt: MouseEvent) => {
@@ -1427,20 +1389,10 @@ export class JournalCaptureView extends ItemView {
   private buildInputCard(root: HTMLElement) {
     this.inputCardEl = root.createDiv({ cls: 'jp-capture-card' });
 
-    // Wrapper for textarea — also the positioning context for the preset-tag
-    // picker, which floats just below the textarea (above the action row).
     const inputWrapper = this.inputCardEl.createDiv({ cls: 'jp-capture-input-wrapper' });
-
-    // Tag chips row — sits above the textarea and shows which preset tags are
-    // selected for the entry being composed. Built once; items are re-rendered
-    // by refreshTagChips as the selection changes.
     this.tagChipsRowEl = inputWrapper.createDiv({ cls: 'jp-tag-chips' });
-    // Seed the selection with the configured default tags (empty by default).
-    // refreshTagChips inside handles show/hide based on whether any are set.
     this.resetSelectedTags();
 
-    // Quick-tag picker panel. Positioned below the textarea, above the action
-    // row; hidden until the tag button toggles it.
     this.tagPickerEl = inputWrapper.createDiv({ cls: 'jp-tag-picker' });
     this.buildTagPickerItems();
     this.tagPickerEl.hide();
@@ -2033,17 +1985,13 @@ export class JournalCaptureView extends ItemView {
 
     const actions = this.inputCardEl.createDiv({ cls: 'jp-capture-actions' });
 
-    // Left icon group: tag + image + mic
     const buttonRow = actions.createDiv({ cls: 'jp-capture-button-row' });
-
-    // Quick-tag button — toggles the preset-tag picker. Positioned leftmost
-    // in the button row so it sits at the input's bottom-left corner.
     this.tagBtn = buttonRow.createEl('button', {
       cls: 'jp-capture-tag-btn',
       attr: { 'aria-label': t('capture.insertTag') },
     });
     setIcon(this.tagBtn, 'tag');
-    this.tagBtn.addEventListener('click', (evt) => {
+    this.tagBtn.addEventListener('click', evt => {
       evt.stopPropagation();
       this.toggleTagPicker();
     });
@@ -2165,8 +2113,10 @@ export class JournalCaptureView extends ItemView {
 
     this.submitBtn = actions.createEl('button', {
       cls: 'jp-capture-submit',
-      text: 'NOTE',
     });
+    const submitIcon = this.submitBtn.createSpan({ attr: { 'aria-hidden': 'true' } });
+    setIcon(submitIcon, 'send');
+    this.submitLabel = this.submitBtn.createSpan({ text: 'NOTE' });
     this.submitBtn.addEventListener('click', () => {
       void this.handleSubmit();
     });
@@ -3308,7 +3258,7 @@ export class JournalCaptureView extends ItemView {
       this.exhausted = false;
       this.searchFileQueue = [];
       this.searchCursor = 0;
-      this.searchVersion = 0;
+      this.searchVersion++;
       this.searchQuery = '';
       this.inlineSearchInputEl.value = '';
       this.renderTopLevelMessage(t('timeline.searchInput'));
@@ -3521,11 +3471,6 @@ export class JournalCaptureView extends ItemView {
   /** Re-render the chips row above the textarea from `selectedTags`. */
   private refreshTagChips() {
     this.tagChipsRowEl.empty();
-    if (this.selectedTags.length === 0) {
-      this.tagChipsRowEl.hide();
-      return;
-    }
-    this.tagChipsRowEl.show();
     for (const tag of this.selectedTags) {
       const chip = this.tagChipsRowEl.createDiv({ cls: 'jp-tag-chip' });
       chip.createSpan({ cls: 'jp-tag-chip-text', text: tag });
@@ -3836,6 +3781,7 @@ export class JournalCaptureView extends ItemView {
         if (section) {
           const text = content.slice(section.from, section.to);
           entries = parseJournalEntries(text, this.plugin.settings.timestampPattern);
+          if (this.timelineMode === 'review' && entries.length === 0) entries = this.parseLooseEntries(text);
         }
       }
     } catch (err) {
@@ -4005,7 +3951,7 @@ export class JournalCaptureView extends ItemView {
       // Body bubble: chat-style rounded card holding the rendered markdown.
       const bubble = row.createDiv({ cls: 'jp-timeline-bubble' });
       void MarkdownRenderer.render(this.app, entry.text, bubble, sourcePath, day.scope)
-        .then(() => this.hookUpLinks(bubble, sourcePath));
+        .then(() => this.finishEntryRender(head, bubble, sourcePath));
 
       // Context menu: copy / delete (with optional audio cleanup).
       // Attached to both the timestamp pill and bubble so right-click /
@@ -4016,6 +3962,30 @@ export class JournalCaptureView extends ItemView {
       };
       head.addEventListener('contextmenu', openMenu);
       bubble.addEventListener('contextmenu', openMenu);
+    }
+  }
+
+  private finishEntryRender(head: HTMLElement, bubble: HTMLElement, sourcePath: string): void {
+    this.hookUpLinks(bubble, sourcePath);
+    const tags = new Map<string, HTMLAnchorElement>();
+    for (const link of Array.from(bubble.querySelectorAll<HTMLAnchorElement>('a.tag'))) {
+      if (link.closest('.internal-embed')) continue;
+      const label = link.textContent ?? '';
+      if (!label.startsWith('#')) continue;
+      link.addClass('jp-entry-inline-tag');
+      tags.set(label, link);
+    }
+    if (!tags.size) return;
+    const group = head.createDiv({ cls: 'jp-card-tags' });
+    head.querySelector('.jp-timestamp')?.after(group);
+    for (const [label, link] of tags) {
+      const button = group.createEl('button', { cls: 'jp-card-tag', attr: { type: 'button' } });
+      // Keep search highlights already rendered inside the original tag.
+      for (const node of Array.from(link.childNodes)) button.appendChild(node.cloneNode(true));
+      button.addEventListener('click', event => {
+        event.stopPropagation();
+        this.setTagFilter(label.slice(1));
+      });
     }
   }
 
@@ -4320,7 +4290,8 @@ export class JournalCaptureView extends ItemView {
     // entry above a favorite shifts its lineIndex, so fall back to matching the
     // timestamp when the stored lineIndex no longer points at it.
     const allNotes = getAllDailyNotes();
-    const survivors: FavoriteEntry[] = [];
+    const survivors: Array<{ favorite: FavoriteEntry; entry: JournalEntry }> = [];
+    let relocated = false;
     let stale = 0;
 
     for (const fav of favs) {
@@ -4347,21 +4318,13 @@ export class JournalCaptureView extends ItemView {
             entries = this.parseLooseEntries(sectionText);
           }
         }
-        // Prefer the exact lineIndex; fall back to any entry with same
-        // timestamp (or same text for loose entries whose timestamp is 00:00).
-        const direct = entries.find(e => e.lineIndex === fav.lineIndex);
-        const match = direct
-          ? direct
-          : entries.find(e => e.timestamp === fav.timestamp
-              || (fav.timestamp === '00:00' && e.text === fav.text));
+        const matches = entries.filter(e => e.timestamp === fav.timestamp && e.text === fav.text);
+        const match = matches.find(e => e.lineIndex === fav.lineIndex)
+          ?? (matches.length === 1 ? matches[0] : undefined);
         if (match) {
-          survivors.push({
-            ...fav,
-            filePath: file.path,
-            lineIndex: match.lineIndex,
-            timestamp: match.timestamp,
-            text: match.text,
-          });
+          const reconciled = { ...fav, filePath: file.path, lineIndex: match.lineIndex };
+          relocated ||= fav.filePath !== file.path || fav.lineIndex !== match.lineIndex;
+          survivors.push({ favorite: reconciled, entry: match });
         } else {
           stale++;
         }
@@ -4371,10 +4334,12 @@ export class JournalCaptureView extends ItemView {
       }
     }
 
-    if (stale > 0) {
-      this.plugin.settings.favorites = survivors;
+    if (this.timelineMode !== 'favorites') return;
+    if (stale > 0 || relocated) {
+      this.plugin.settings.favorites = survivors.map(row => row.favorite);
       await this.plugin.saveSettings();
-      new Notice(t('favorites.staleRemoved', { n: stale }));
+      if (stale > 0) new Notice(t('favorites.staleRemoved', { n: stale }));
+      if (this.timelineMode !== 'favorites') return;
     }
 
     if (survivors.length === 0) {
@@ -4383,7 +4348,7 @@ export class JournalCaptureView extends ItemView {
     }
 
     // Newest favorited first.
-    survivors.sort((a, b) => b.favoritedAt - a.favoritedAt);
+    survivors.sort((a, b) => b.favorite.favoritedAt - a.favorite.favoritedAt);
 
     // Single wrapper day so rows share the timeline's left spine spacing.
     const day: DaySection = {
@@ -4404,8 +4369,8 @@ export class JournalCaptureView extends ItemView {
       text: this.countLabel(survivors.length, 'daily'),
     });
 
-    for (const fav of survivors) {
-      this.renderFavoriteRow(day, fav);
+    for (const { favorite, entry } of survivors) {
+      this.renderFavoriteRow(day, favorite, entry);
     }
 
     this.timelineEl.appendChild(day.el);
@@ -4413,7 +4378,7 @@ export class JournalCaptureView extends ItemView {
   }
 
   /** Render one favorite as a timeline row inside the favorites day. */
-  private renderFavoriteRow(day: DaySection, fav: FavoriteEntry): void {
+  private renderFavoriteRow(day: DaySection, fav: FavoriteEntry, entry: JournalEntry): void {
     const row = day.el.createDiv({ cls: 'jp-timeline-entry jp-fav-row' });
     row.setAttr('data-tags', extractTags(fav.text).join(' '));
 
@@ -4426,31 +4391,13 @@ export class JournalCaptureView extends ItemView {
     const whenLabel = `${formatDate(dateMoment)} · ${weekdayShort(dateMoment.day())} · ${fav.timestamp}`;
     head.createSpan({ cls: 'jp-timestamp', text: whenLabel });
 
-    // Heart (filled) to un-favorite directly from the list.
-    const favBtn = head.createDiv({ cls: 'jp-fav-icon is-active' });
-    favBtn.setAttr('aria-label', t('favorites.remove'));
-    favBtn.setAttr('title', t('favorites.remove'));
-    favBtn.dataset.jpFavPath = fav.filePath;
-    favBtn.dataset.jpFavLine = String(fav.lineIndex);
-    setIcon(favBtn, 'heart');
-    const entry: JournalEntry = {
-      timestamp: fav.timestamp,
-      text: fav.text,
-      lineIndex: fav.lineIndex,
-    };
-    favBtn.addEventListener('click', (evt: MouseEvent) => {
-      evt.stopPropagation();
-      void this.toggleFavorite(
-        { ...day, filePath: fav.filePath, date: dateMoment },
-        entry,
-        favBtn,
-      );
-    });
+    const sourceDay = { ...day, filePath: fav.filePath, date: dateMoment };
+    this.addEntryActions(head, sourceDay, entry);
 
     // Body: live text (reconciled) rendered as markdown.
     const bubble = row.createDiv({ cls: 'jp-timeline-bubble' });
     void MarkdownRenderer.render(this.app, fav.text, bubble, fav.filePath, day.scope)
-      .then(() => this.hookUpLinks(bubble, fav.filePath));
+      .then(() => this.finishEntryRender(head, bubble, fav.filePath));
 
     // Clicking the row opens the daily note.
     row.addEventListener('click', (evt: MouseEvent) => {
@@ -4842,90 +4789,6 @@ export class JournalCaptureView extends ItemView {
     }
   }
 
-  // ── Floating tab bar (bottom dock) + navbar auto-hide ───────────────────
-
-  /**
-   * The view shows its own floating tab bar fixed at the bottom of the
-   * viewport on ALL platforms (mobile + desktop). On mobile it replaces
-   * Obsidian's native `.mobile-navbar` (kept hidden while this view is open);
-   * desktop has no native bottom navbar. The tab bar slides away when the
-   * user scrolls down and comes back on scroll up, so reading long timelines
-   * isn't blocked by it.
-   */
-  private setupMobileToolbarAutoHide() {
-    // Mobile only: keep Obsidian's native navbar hidden while THIS view is the
-    // active (foreground) one — the view's own floating tab bar replaces it.
-    // The previous active-view gate at open-time was dropped because on mobile
-    // the capture view can be foreground without getActiveViewOfType reporting
-    // it; instead we follow leaf activity reactively so the navbar comes back
-    // the moment the user switches to another page (a plain onOpen/onClose pair
-    // can't do that — the leaf stays alive in the background).
-    if (Platform.isMobile) {
-      this.setToolbarHidden(this.leaf === this.app.workspace.activeLeaf);
-      this.registerEvent(
-        this.app.workspace.on('active-leaf-change', leaf => {
-          this.setToolbarHidden(leaf === this.leaf);
-        }),
-      );
-    }
-
-    // Scroll-direction driven hide/show for the floating tab bar itself. This
-    // runs on every platform (mobile + desktop) and must NOT be gated on the
-    // active-view check — in a desktop right sidebar the view may not be the
-    // active leaf while the user scrolls inside it.
-    const scroller = this.containerEl.children[1] as HTMLElement;
-    if (!scroller || !this.tabBarEl) return;
-
-    let lastScrollTop = scroller.scrollTop;
-    const onScrollBound = () => {
-      const top = scroller.scrollTop;
-      const delta = top - lastScrollTop;
-      if (this.isWideLayout) {
-        lastScrollTop = top;
-        return;
-      }
-
-      // Short window (e.g. view dragged into a small popout): the dock must
-      // never cover the content, so it stays hidden regardless of scroll.
-      if (this.isShortWindow) {
-        this.tabBarEl.toggleClass('jp-tab-bar-hidden', true);
-      } else if (top <= 8) {
-        // Always show near the top — feels less abrupt when the user lands
-        // back on today's entries.
-        this.tabBarEl.toggleClass('jp-tab-bar-hidden', false);
-      } else if (delta > 0) {
-        // Scrolling down → hide the tab bar
-        this.tabBarEl.toggleClass('jp-tab-bar-hidden', true);
-      } else if (delta < 0) {
-        // Scrolling up → show it again
-        this.tabBarEl.toggleClass('jp-tab-bar-hidden', false);
-      }
-
-      lastScrollTop = top;
-    };
-    // registerDomEvent auto-removes the listener when the view closes.
-    this.registerDomEvent(scroller, 'scroll', onScrollBound);
-
-    // Mobile keyboard: when the input gains focus the on-screen keyboard
-    // covers the bottom of the viewport, so hide the dock. Restore it on blur
-    // (unless we're scrolled down — the scroll handler takes over again).
-    if (Platform.isMobile && this.input) {
-      this.registerDomEvent(this.input.el, 'focusin', () => {
-        this.tabBarEl?.toggleClass('jp-tab-bar-hidden', true);
-      });
-      this.registerDomEvent(this.input.el, 'focusout', () => {
-        const atTop = (this.containerEl.children[1] as HTMLElement)?.scrollTop <= 8;
-        this.tabBarEl?.toggleClass('jp-tab-bar-hidden', !atTop);
-      });
-    }
-  }
-
-  private teardownMobileToolbarAutoHide() {
-    // Always restore on close — never leave the user without their navbar.
-    this.setToolbarHidden(false);
-    this.tabBarEl?.toggleClass('jp-tab-bar-hidden', false);
-  }
-
   // ── Mobile input auto-focus (raise the on-screen keyboard) ───────────────
 
   /**
@@ -5109,131 +4972,40 @@ export class JournalCaptureView extends ItemView {
     }
   }
 
-  /**
-   * In a short window (e.g. the view dragged into a small popout), the
-   * floating bottom dock covers the last entries. When the view's window
-   * gets shorter than a threshold, force-hide the dock; when it grows back,
-   * hand control to the scroll logic (which shows it again near the top).
-   *
-   * We intentionally do NOT use a ResizeObserver here: it lives in the window
-   * realm where it was created, and once the view is dragged into a popout the
-   * scroller migrates to that window's document — the main-window observer then
-   * never fires again. Instead we poll `scroller.clientHeight` on a light
-   * interval: the element is readable from any realm, so the check keeps
-   * working in a popout with no re-arming or migration hooks at all.
-   *
-   * We only touch the dock when the short/long state FLIPS, so this never
-   * fights the scroll handler (which owns the class while scrolled down).
-   * Desktop main window / sidebars are far taller than the threshold, so the
-   * flip happens once at setup and the timer stays idle afterwards.
-   */
-  private setupShortWindowDockAutoHide() {
-    if (!this.tabBarEl) return;
-    const scroller = this.containerEl.children[1] as HTMLElement;
-    if (!scroller) return;
-
-    // Start from the *scroll* state (not false): if the user has scrolled
-    // down, the scroll handler has already hidden the dock, and a poll that
-    // concludes "window is tall → not short" must not unhide it. Mirroring the
-    // current scroll state makes the first no-flip evaluation a no-op.
-    let wasShort = this.isShortWindow;
-
-    const poll = () => {
-      const h = scroller.clientHeight;
-      // clientHeight is 0 while the view is hidden (e.g. collapsed sidebar or
-      // background tab) — treat only positive heights as "short".
-      const isShort = h > 0 && h < SHORT_WINDOW_DOCK_THRESHOLD;
-      if (isShort === wasShort) return;
-      wasShort = isShort;
-      this.isShortWindow = isShort;
-      // Mirror the full dock state: short window force-hides, otherwise the
-      // scroll position decides (scrolled down → the scroll handler hides the
-      // dock, so don't unhide it here). Merging scrollTop means growing the
-      // window back while scrolled down stays hidden instead of popping in.
-      this.tabBarEl.toggleClass(
-        'jp-tab-bar-hidden',
-        !this.isWideLayout && (isShort || scroller.scrollTop > 8),
-      );
-    };
-
-    // 500ms: a window drag-resize snaps to discrete steps, so we don't need
-    // sub-frame accuracy — but we do need to notice a resize that ends while
-    // the user is idle. Checking layout only on scroll would miss that.
-    this.shortWindowPollTimer = window.setInterval(poll, 500);
-    this.register(() => {
-      if (this.shortWindowPollTimer !== null) {
-        window.clearInterval(this.shortWindowPollTimer);
-        this.shortWindowPollTimer = null;
-      }
-    });
-    poll();
-  }
-
-  private setToolbarHidden(hidden: boolean) {
-    document.body.toggleClass('jp-hide-mobile-toolbar', hidden);
-  }
-
   // ── Entry context menu (copy / delete) ──────────────────────────────────
 
-  /**
-   * Build and show the right-click / long-press context menu for one entry.
-   * Items shown:
-   *   - 复制                — copies the raw markdown body to clipboard
-   *   - 删除 memo           — deletes only the entry line(s) from the daily note
-   *   - 仅删除录音文件       — keeps the memo text, trashes audio + strips ![[..]]
-   *
-   * The audio-related item is only added when the entry actually
-   * embeds at least one audio attachment (`![[*.m4a]]` etc.).
-   */
+  private entryActions(day: DaySection, entry: JournalEntry) {
+    const actions: Array<{ label: string; icon: string; run: () => void }> = [
+      { label: t('common.copy'), icon: 'copy', run: () => void this.copyEntry(entry) },
+      { label: t('share.open'), icon: 'share-2', run: () => this.shareEntry(day, entry) },
+    ];
+    // Historical free-form entries can be copied. The section writers only
+    // support timestamped memo and task heads produced by parseJournalEntries.
+    if (!entry.type) return actions;
+
+    const audio = extractAudioEmbeds(entry.text);
+    actions.push(
+      { label: t('common.edit'), icon: 'pencil', run: () => void this.openEditEntry(day, entry) },
+      {
+        label: audio.length ? t('menu.deleteMemoAndAudio') : t('menu.deleteMemo'),
+        icon: 'trash-2',
+        run: () => this.confirmAndDelete(day, entry, audio.length ? 'memo+audio' : 'memo', audio),
+      },
+    );
+    if (audio.length) actions.push({
+      label: audio.length === 1 ? t('menu.deleteAudioOnly') : t('menu.deleteAudioOnlyPlural', { n: audio.length }),
+      icon: 'mic-off',
+      run: () => this.confirmAndDelete(day, entry, 'audio-only', audio),
+    });
+    return actions;
+  }
+
   private openEntryMenu(evt: MouseEvent, day: DaySection, entry: JournalEntry) {
     const menu = new Menu();
-    const audioPaths = extractAudioEmbeds(entry.text);
-
-    menu.addItem(item =>
-      item
-        .setTitle(t('common.copy'))
-        .setIcon('copy')
-        .onClick(() => {
-          void this.copyEntry(entry);
-        }),
-    );
-
-    menu.addItem(item =>
-      item
-        .setTitle(t('common.edit'))
-        .setIcon('pencil')
-        .onClick(() => {
-          void this.openEditEntry(day, entry);
-        }),
-    );
-
-    menu.addSeparator();
-
-    menu.addItem(item =>
-      item
-        .setTitle(t('menu.deleteMemo'))
-        .setIcon('trash-2')
-        .onClick(() => {
-          const mode: DeleteMode = audioPaths.length > 0 ? 'memo+audio' : 'memo';
-          this.confirmAndDelete(day, entry, mode, audioPaths);
-        }),
-    );
-
-    if (audioPaths.length > 0) {
-      menu.addItem(item =>
-        item
-          .setTitle(
-            audioPaths.length === 1
-              ? t('menu.deleteAudioOnly')
-              : t('menu.deleteAudioOnlyPlural', { n: audioPaths.length }),
-          )
-          .setIcon('mic-off')
-          .onClick(() => {
-            this.confirmAndDelete(day, entry, 'audio-only', audioPaths);
-          }),
-      );
+    for (const action of this.entryActions(day, entry)) {
+      if (action.icon === 'trash-2') menu.addSeparator();
+      menu.addItem(item => item.setTitle(action.label).setIcon(action.icon).onClick(action.run));
     }
-
     menu.showAtMouseEvent(evt);
   }
 
@@ -5245,6 +5017,78 @@ export class JournalCaptureView extends ItemView {
     } catch (err) {
       console.error('[Journal Partner] copy failed', err);
       new Notice(t('notice.copyFailed', { msg: err instanceof Error ? err.message : String(err) }));
+    }
+  }
+
+  private async mutateEntry(
+    file: TFile, entry: JournalEntry, deleting: boolean, rewrite: (content: string) => string,
+  ): Promise<boolean> {
+    const settings = this.plugin.settings;
+    const parse = (content: string) => {
+      const section = findSection(content, settings.targetHeading, settings.headingLevel);
+      return section ? parseJournalEntries(content.slice(section.from, section.to), settings.timestampPattern) : [];
+    };
+    const stale = new Error('Entry changed');
+    let before: JournalEntry[] = [];
+    let after: JournalEntry[] = [];
+    let lineDelta = 0;
+    try {
+      await this.app.vault.process(file, content => {
+        before = parse(content);
+        const live = before.find(e => e.lineIndex === entry.lineIndex);
+        if (!live || live.timestamp !== entry.timestamp || live.text !== entry.text ||
+          live.type !== entry.type || live.completed !== entry.completed) throw stale;
+        const next = rewrite(content);
+        if (next === content) throw stale;
+        after = parse(next);
+        lineDelta = next.split('\n').length - content.split('\n').length;
+        return next;
+      });
+    } catch (err) {
+      if (err !== stale) throw err;
+      await this.refreshEntryView(file.path);
+      return false;
+    }
+
+    let favoritesChanged = false;
+    for (const fav of [...settings.favorites]) {
+      if (fav.filePath !== file.path) continue;
+      const matches = before.filter(e => e.timestamp === fav.timestamp && e.text === fav.text);
+      const original = matches.find(e => e.lineIndex === fav.lineIndex)
+        ?? (matches.length === 1 ? matches[0] : undefined);
+      if (!original) continue;
+      const target = original.lineIndex === entry.lineIndex;
+      const index = original.lineIndex + (original.lineIndex > entry.lineIndex ? lineDelta : 0);
+      const updated = after.find(e => e.lineIndex === index);
+      if (target && (deleting || !updated)) {
+        settings.favorites.splice(settings.favorites.indexOf(fav), 1);
+        favoritesChanged = true;
+      } else if (updated && updated.timestamp === original.timestamp &&
+        (target || updated.text === original.text) && (fav.lineIndex !== index || fav.text !== updated.text)) {
+        Object.assign(fav, { lineIndex: index, text: updated.text, timestamp: updated.timestamp });
+        favoritesChanged = true;
+      }
+    }
+    try {
+      if (favoritesChanged) await this.plugin.saveSettings();
+      await this.refreshEntryView(file.path);
+    } catch (err) {
+      // The note write already succeeded. Finish any requested audio cleanup.
+      console.error('[Journal Partner] refresh after entry change failed', err);
+      new Notice(t('notice.saveFailed', { msg: err instanceof Error ? err.message : String(err) }));
+    }
+    return true;
+  }
+
+  private async refreshEntryView(path: string) {
+    if (this.timelineMode === 'favorites') await this.loadFavorites();
+    else if (this.timelineMode === 'search') {
+      this.restoreSentinel();
+      await this.runSearch(this.searchQuery);
+    } else if (this.timelineMode === 'tag') this.setTimelineMode('tag');
+    else {
+      const day = this.days.find(d => d.filePath === path);
+      if (day) await this.refreshDay(day);
     }
   }
 
@@ -5266,19 +5110,9 @@ export class JournalCaptureView extends ItemView {
     new EditEntryModal(this.app, entry, file.path, async newText => {
       if (newText === entry.text) return;
       try {
-        const content = await this.app.vault.read(file);
-        const next = editEntryInSection(
-          content,
-          this.plugin.settings,
-          entry.lineIndex,
-          newText,
-        );
-        if (next === content) {
-          // lineIndex no longer points at a head line — file changed.
-          await this.refreshDay(day);
-          throw new Error(t('notice.contentChanged'));
-        }
-        await this.app.vault.modify(file, next);
+        const changed = await this.mutateEntry(file, entry, false, content =>
+          editEntryInSection(content, this.plugin.settings, entry.lineIndex, newText));
+        if (!changed) throw new Error(t('notice.contentChanged'));
         new Notice(t('notice.updated'));
       } catch (err) {
         console.error('[Journal Partner] edit entry failed', err);
@@ -5356,19 +5190,14 @@ export class JournalCaptureView extends ItemView {
     }
 
     try {
-      const content = await this.app.vault.read(file);
-      const next =
+      const changed = await this.mutateEntry(file, entry, mode !== 'audio-only', content =>
         mode === 'audio-only'
           ? removeAudioEmbedsFromEntry(content, this.plugin.settings, entry.lineIndex)
-          : deleteEntryFromSection(content, this.plugin.settings, entry.lineIndex);
-      if (next === content) {
-        // No-op means our lineIndex no longer matches a head line — the file
-        // changed under us. Refresh and bail rather than mangling content.
+          : deleteEntryFromSection(content, this.plugin.settings, entry.lineIndex));
+      if (!changed) {
         new Notice(t('notice.contentChanged'));
-        await this.refreshDay(day);
         return;
       }
-      await this.app.vault.modify(file, next);
     } catch (err) {
       console.error('[Journal Partner] delete entry failed', err);
       new Notice(t('notice.saveFailed', { msg: err instanceof Error ? err.message : String(err) }));
@@ -5433,8 +5262,7 @@ export class JournalCaptureView extends ItemView {
 
     this.submitBtn.disabled = true;
     this.submitBtn.addClass('jp-capture-submit--disabled');
-    const originalText = this.submitBtn.textContent;
-    this.submitBtn.setText(t('capture.submitting'));
+    this.submitLabel.setText(t('capture.submitting'));
 
     try {
       // Selected tags are prepended to the entry's text here (and only here),
@@ -5501,7 +5329,7 @@ export class JournalCaptureView extends ItemView {
       console.error('[Journal Partner] submit failed', err);
       new Notice(t('notice.writeFailed', { msg: err instanceof Error ? err.message : String(err) }));
     } finally {
-      this.submitBtn.setText(originalText ?? 'NOTE');
+      this.submitLabel.setText('NOTE');
       this.refreshSubmitState();
     }
   }

@@ -5,6 +5,17 @@ All notable changes to **Journal Partner** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.27.0] — 2026-11-28
+
+### Added
+
+- 时间线新增「简约卡片」主题，默认使用气泡。卡片顶栏显示时间胶囊、标签和条目操作，点击标签可筛选日记。
+- 移动端新增隐藏 Obsidian 底部导航栏的设置。使用速记输入框时，自动隐藏键盘上方的编辑快捷栏。
+
+### Changed
+
+- 将底部悬浮导航移至顶部。「速记」「随机」「收藏」「统计」使用下划线标识当前标签。
+
 ## [2.23.0] — 2026-10-31
 
 ### Added

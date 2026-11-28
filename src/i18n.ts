@@ -68,10 +68,10 @@ const EN: Dict = {
   'common.folderPlaceholder': 'Pick or search a folder path',
 
   // ── Tab / view names ───────────────────────────────────────────────────
-  'tab.capture': 'Journal Partner',
-  'tab.review': 'Random Review',
+  'tab.capture': 'Capture',
+  'tab.review': 'Random',
   'tab.favorites': 'Favorites',
-  'tab.stats': 'Yearly Stats',
+  'tab.stats': 'Stats',
   'workspace.journal': 'Daily notes',
 
   // ── Wide-layout side panel ─────────────────────────────────────────────
@@ -233,6 +233,11 @@ const EN: Dict = {
   'settings.autoTimestampDesc': 'Pressing Enter inside the Journal section inserts the current time on the new line',
   'settings.pattern': 'Match regex',
   'settings.patternDesc': 'Regex for timestamp detection, default \\d{2}:\\d{2} (HH:MM)',
+  'settings.timelineTheme': 'Timeline theme',
+  'settings.timelineThemeBubble': 'Bubbles (default)',
+  'settings.timelineThemeCard': 'Minimal cards',
+  'settings.hideMobileNavbar': 'Hide Obsidian’s mobile navigation bar',
+  'settings.hideMobileNavbarDesc': 'Hide the bottom navigation bar while Journal Partner is active.',
   'settings.sortOrder': 'Sort order',
   'settings.sortOrderDesc': 'Order of journal entries in the timeline',
   'settings.sortDesc': 'Newest first (default)',
@@ -487,10 +492,10 @@ const ZH: Dict = {
   'common.folderPlaceholder': '选择或搜索文件夹路径',
 
   // ── Tab / view names ───────────────────────────────────────────────────
-  'tab.capture': 'Journal Partner',
-  'tab.review': '随机回顾',
+  'tab.capture': '速记',
+  'tab.review': '随机',
   'tab.favorites': '收藏',
-  'tab.stats': '年度统计',
+  'tab.stats': '统计',
   'workspace.journal': '日常记录',
 
   // ── Wide-layout side panel ─────────────────────────────────────────────
@@ -681,6 +686,11 @@ const ZH: Dict = {
   'settings.autoTimestampDesc': '在 Journal 区块内按回车时，自动在新行插入当前时间',
   'settings.pattern': '匹配正则',
   'settings.patternDesc': '识别时间戳的正则表达式，默认 \\d{2}:\\d{2}（HH:MM）',
+  'settings.timelineTheme': '时间线主题',
+  'settings.timelineThemeBubble': '气泡（默认）',
+  'settings.timelineThemeCard': '简约卡片',
+  'settings.hideMobileNavbar': '隐藏 Obsidian 移动端底部工具栏',
+  'settings.hideMobileNavbarDesc': '使用 Journal Partner 时隐藏底部导航栏。',
   'settings.sortOrder': '排序方式',
   'settings.sortOrderDesc': '时间线中日记条目的排列顺序',
   'settings.sortDesc': '最新在上（默认）',
