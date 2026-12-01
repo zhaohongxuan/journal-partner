@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
+import moment from 'moment';
 import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -46,14 +47,14 @@ await build({
           host.TFile = TFile; host.MarkdownView = MarkdownView;
           export const MarkdownRenderer = { render: async (_app, text, el) => { el.text = text; } };
           export class Notice { constructor(text) { host.notices.push(text); } }
-          export const moment = () => ({ format: () => '2026-11-11' });
+          export const moment = (...args) => host.moment(...args);
           export const setIcon = () => {};
         ` : `
           const host = globalThis.__jpTodayTodosTest;
           export const appHasDailyNotesPluginLoaded = () => host.dailyAvailable;
-          export const getAllDailyNotes = () => ({});
-          export const getDailyNote = () => host.file;
-          export const createDailyNote = async () => { host.file = new host.TFile('daily/2026-11-11.md'); return host.file; };
+          export const getAllDailyNotes = () => Object.fromEntries(host.dailyFiles);
+          export const getDailyNote = (date, files) => files[date.format('YYYY-MM-DD')] ?? null;
+          export const createDailyNote = async date => host.addNote(date.format('YYYY-MM-DD'), '');
         `,
       }));
     },
@@ -121,7 +122,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-function fixture(t, content, overrides = {}) {
+function fixture(t, content, overrides = {}, today = '2026-11-11') {
   const timers = new Map();
   let timerId = 0;
   globalThis.window = {
@@ -131,7 +132,17 @@ function fixture(t, content, overrides = {}) {
     clearTimeout(id) { timers.delete(id); },
   };
   host.dailyAvailable = true;
-  host.file = new host.TFile('daily/2026-11-11.md');
+  host.moment = (...args) => args.length ? moment(...args) : moment(today, 'YYYY-MM-DD');
+  host.dailyFiles = new Map();
+  const contents = new Map();
+  function addNote(day, text) {
+    const file = new host.TFile(`daily/${day}.md`);
+    host.dailyFiles.set(day, file);
+    contents.set(file.path, text);
+    return file;
+  }
+  host.addNote = addNote;
+  if (content !== null) addNote(today, content);
   host.notices = [];
   const doc = new EventTargetStub();
   doc.defaultView = new EventTargetStub();
@@ -140,25 +151,29 @@ function fixture(t, content, overrides = {}) {
   const settings = { todoEnabled: true, todoShowCompleted: false, todoIncludeTimelineTasks: false,
     todoStartHeading: '## Planning', todoEndHeading: '## Journal', targetHeading: 'Journal', headingLevel: 2,
     timestampPattern: '\\d{2}:\\d{2}', language: 'en', ...overrides };
-  const state = { disk: content, reads: 0, processes: 0, editor: null, active: true, replacements: [] };
+  const state = {
+    get disk() { return contents.get(host.dailyFiles.get(today)?.path); },
+    set disk(text) { contents.set(host.dailyFiles.get(today).path, text); },
+    reads: 0, processes: 0, editor: null, editorFile: null, active: true, replacements: [],
+  };
   const vault = new EventTargetStub();
-  vault.cachedRead = async () => { state.reads++; return state.disk; };
-  vault.process = async (_file, update) => {
+  vault.cachedRead = async file => { state.reads++; return contents.get(file.path); };
+  vault.process = async (file, update) => {
     state.processes++;
-    const next = update(state.disk);
-    state.disk = next;
+    contents.set(file.path, update(contents.get(file.path)));
   };
   const workspace = new EventTargetStub();
-  workspace.getActiveViewOfType = () => state.active && state.editor ? new host.MarkdownView(host.file, state.editor) : null;
+  workspace.getActiveViewOfType = () => state.active && state.editor ? new host.MarkdownView(state.editorFile, state.editor) : null;
   workspace.iterateAllLeaves = fn => {
-    if (state.editor) fn({ view: new host.MarkdownView(host.file, state.editor) });
+    if (state.editor) fn({ view: new host.MarkdownView(state.editorFile, state.editor) });
   };
   state.taskChanges = 0;
   const component = new TodayTodos({ vault, workspace }, parent, () => settings, () => { state.taskChanges++; });
   t.after(() => component.unload());
   const boxes = () => parent.querySelectorAll('.jp-todo-checkbox');
   const root = () => parent.children[0];
-  function openEditor(buffer) {
+  function openEditor(buffer, file = host.dailyFiles.get(today)) {
+    state.editorFile = file;
     state.buffer = buffer;
     state.editor = {
       getValue: () => state.buffer,
@@ -174,7 +189,8 @@ function fixture(t, content, overrides = {}) {
       },
     };
   }
-  return { component, parent, root, settings, state, vault, boxes, openEditor, timers };
+  const periodButtons = () => parent.querySelectorAll('.jp-todo-period-button');
+  return { component, parent, root, settings, state, vault, boxes, openEditor, timers, addNote, contents, periodButtons };
 }
 
 const note = '## Planning\n- [ ] first\n- [x] finished\n## Journal\n- [ ] journal';
@@ -361,11 +377,11 @@ for (const active of [true, false]) {
 }
 
 test('adding creates today note and planning heading when missing', async t => {
-  const f = fixture(t, ''); host.file = null;
+  const f = fixture(t, null);
   f.component.load(); await settle();
   f.parent.querySelectorAll('.jp-todo-add-input')[0].value = 'first task';
   f.parent.querySelectorAll('.jp-todo-add-form')[0].dispatch('submit'); await settle();
-  assert.ok(host.file);
+  assert.ok(host.dailyFiles.has('2026-11-11'));
   assert.ok(f.state.disk.includes('## Planning\n- [ ] first task'));
 });
 
@@ -549,6 +565,64 @@ test('timeline shortcut restores its default on a new card or when configuration
   reopened.component.load(); await settle();
   assert.equal(reopened.boxes().length, 2);
 });
+
+const planningNote = task => `## Planning\n- [ ] ${task}\n## Journal`;
+
+for (const today of ['2025-12-29', '2026-01-04']) {
+  test(`period buttons switch between today and the Monday–Sunday week containing ${today}`, async t => {
+    const f = fixture(t, planningNote(today), {}, today);
+    const week = ['2025-12-29', '2025-12-31', '2026-01-04'];
+    for (const day of ['2026-01-05', ...week, '2025-12-28']) {
+      if (day !== today) f.addNote(day, planningNote(day));
+    }
+    const labels = () => f.boxes().map(box => box.attr['aria-label']).sort();
+    const pressed = () => f.periodButtons().map(button => button.attr['aria-pressed']);
+    f.component.load(); await settle();
+    assert.deepEqual(pressed(), ['true', 'false']);
+    assert.deepEqual(labels(), [today]);
+
+    f.periodButtons()[1].dispatch('click'); await settle();
+    assert.deepEqual(pressed(), ['false', 'true']);
+    assert.deepEqual(labels(), week);
+    assert.equal(f.parent.querySelectorAll('.jp-todo-count')[0].text, '3');
+    const headings = f.parent.querySelectorAll('.jp-todo-day').map(heading => heading.text);
+    assert.deepEqual(headings, week);
+
+    f.state.disk = planningNote('updated today');
+    f.periodButtons()[0].dispatch('click'); await settle();
+    assert.deepEqual(pressed(), ['true', 'false']);
+    assert.deepEqual(labels(), ['updated today']);
+    assert.equal(f.parent.querySelectorAll('.jp-todo-count')[0].text, '1');
+  });
+}
+
+for (const open of [false, true]) {
+  test(`weekly checkbox updates the original ${open ? 'background editor' : 'file'} when another day has an identical task`, async t => {
+    const source = '## Planning\n- [ ] target marker\n- [ ] same task\n## Journal';
+    const todayContent = source.replace('target marker', 'today marker');
+    const disk = open ? planningNote('saved version') : source;
+    const f = fixture(t, todayContent, { todoShowCompleted: true });
+    const target = f.addNote('2026-11-09', disk);
+    if (open) { f.openEditor(source, target); f.state.active = false; }
+    f.component.load(); await settle();
+    f.periodButtons()[1].dispatch('click'); await settle();
+    const boxes = f.boxes();
+    const marker = boxes.findIndex(box => box.attr['aria-label'] === 'target marker');
+    assert.ok(marker >= 0);
+    const task = boxes[marker + 1];
+    assert.equal(task.attr['aria-label'], 'same task');
+    task.checked = true;
+    task.dispatch('change'); await settle();
+    const checked = source.replace('[ ] same task', '[x] same task');
+    assert.equal(f.state.disk, todayContent);
+    assert.equal(f.contents.get(target.path), open ? disk : checked);
+    if (open) assert.equal(f.state.buffer, checked);
+    assert.equal(f.state.processes, open ? 0 : 1);
+    assert.equal(f.boxes().filter(box => box.checked).length, 1);
+    assert.equal(f.parent.querySelectorAll('.jp-todo-count')[0].text, '3');
+    assert.deepEqual(host.notices, []);
+  });
+}
 
 test('an older pending refresh cannot replace the latest settings render', async t => {
   const f = fixture(t, note);

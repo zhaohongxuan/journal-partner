@@ -4,7 +4,7 @@ import type { JournalPartnerSettings } from './section';
 import { addPlanningTodo, parseDailyTodos, DailyTodo, setDailyTodoCompleted } from './todos';
 import { t } from './i18n';
 
-/** Today's planning tasks, backed by the daily note rather than plugin storage. */
+/** Today’s or this week’s tasks, backed by their source daily notes. */
 export class TodayTodos extends Component {
   private readonly el: HTMLElement;
   private readonly contentEl: HTMLElement;
@@ -17,7 +17,8 @@ export class TodayTodos extends Component {
   private generation = 0;
   private closed = false;
   private day = '';
-  private todayPath: string | null = null;
+  private period: 'today' | 'week' = 'today';
+  private watchedPaths = new Set<string>();
   private snapshot = '';
   private busy = false;
   private completedVisibility: boolean | null = null;
@@ -69,9 +70,9 @@ export class TodayTodos extends Component {
     this.timelineTasksVisibility = null;
     this.defaultTimelineTasksVisibility = undefined;
     this.registerEvent(this.app.vault.on('modify', file => {
-      if (file.path === this.todayPath || this.day !== this.today()) this.scheduleRefresh();
+      if (this.watchedPaths.has(file.path) || this.day !== this.today()) this.scheduleRefresh();
     }));
-    // Creation/deletion/rename can change which file is today's daily note.
+    // A new or renamed note can enter the selected date range.
     const onFileChange = (file: TAbstractFile): void => {
       if (file instanceof TFile && file.extension === 'md') this.scheduleRefresh();
     };
@@ -79,7 +80,7 @@ export class TodayTodos extends Component {
     this.registerEvent(this.app.vault.on('delete', onFileChange));
     this.registerEvent(this.app.vault.on('rename', onFileChange));
     this.registerEvent(this.app.workspace.on('editor-change', (_editor, info) => {
-      if (info.file?.path === this.todayPath) this.scheduleRefresh();
+      if (info.file && this.watchedPaths.has(info.file.path)) this.scheduleRefresh();
     }));
     const doc = this.el.ownerDocument;
     this.registerDomEvent(doc, 'visibilitychange', () => {
@@ -140,12 +141,24 @@ export class TodayTodos extends Component {
     this.contentEl.empty();
   }
 
-  private paintHeader(file: TFile | null, remaining = 0): void {
+  private paintHeader(remaining = 0): void {
     this.clearRenderedContent();
     const head = this.contentEl.createDiv({ cls: 'jp-todo-head' });
     setIcon(head.createSpan({ cls: 'jp-todo-icon' }), 'list-todo');
     head.createSpan({ cls: 'jp-todo-title', text: t('todo.title') });
     head.createSpan({ cls: 'jp-todo-count', text: String(remaining) });
+    const periods = head.createDiv({ cls: 'jp-todo-period', attr: { role: 'group', 'aria-label': t('todo.period') } });
+    for (const period of ['today', 'week'] as const) {
+      const button = periods.createEl('button', {
+        cls: 'jp-todo-period-button', text: t(period === 'week' ? 'todo.week' : 'todo.today'),
+        attr: { type: 'button', 'aria-pressed': String(this.period === period) },
+      });
+      button.addEventListener('click', () => {
+        if (this.period === period) return;
+        this.period = period;
+        this.refreshNow();
+      });
+    }
     const actions = head.createDiv({ cls: 'jp-todo-head-actions' });
     const showCompleted = this.showCompleted();
     const visibilityLabel = t(showCompleted ? 'todo.hideCompleted' : 'todo.showCompleted');
@@ -178,16 +191,7 @@ export class TodayTodos extends Component {
     this.addToggle.addEventListener('click', () => {
       if (!this.busy) this.setComposerOpen(!this.composerOpen);
     });
-    if (file) {
-      const open = actions.createEl('button', {
-        cls: 'jp-todo-open',
-        attr: { type: 'button', 'aria-label': t('todo.openNote'), title: t('todo.openNote') },
-      });
-      setIcon(open, 'arrow-up-right');
-      open.addEventListener('click', () => {
-        void this.app.workspace.getLeaf(false).openFile(file);
-      });
-    }
+
   }
 
   /** A card-local override; changing the global default starts a new override. */
@@ -251,57 +255,75 @@ export class TodayTodos extends Component {
     const includeTimelineTasks = this.includeTimelineTasks();
     try {
       const available = appHasDailyNotesPluginLoaded();
-      const file = available ? getDailyNote(moment(), getAllDailyNotes()) : null;
-      this.todayPath = file?.path ?? null;
-      const content = file ? this.findEditor(file)?.getValue() ?? await this.app.vault.cachedRead(file) : '';
+      const index = available ? getAllDailyNotes() : null;
+      const date = moment(day, 'YYYY-MM-DD');
+      const weekly = this.period === 'week';
+      if (weekly) date.startOf('isoWeek');
+      const files: { dateKey: string; file: TFile }[] = [];
+      for (let i = 0; index && i < (weekly ? 7 : 1); i++, date.add(1, 'day')) {
+        const file = getDailyNote(date, index);
+        if (file) files.push({ dateKey: date.format('YYYY-MM-DD'), file });
+      }
+      this.watchedPaths = new Set(files.map(({ file }) => file.path));
+      const parseSettings = { ...settings, todoIncludeTimelineTasks: includeTimelineTasks };
+      const groups = await Promise.all(files.map(async ({ dateKey, file }) => {
+        const content = this.findEditor(file)?.getValue() ?? await this.app.vault.cachedRead(file);
+        return { dateKey, file, todos: parseDailyTodos(content, parseSettings) };
+      }));
       if (this.closed || generation !== this.generation) return;
-      const todos = parseDailyTodos(content, { ...settings, todoIncludeTimelineTasks: includeTimelineTasks });
-      const snapshot = JSON.stringify([this.day, file?.path, todos, start, end, showCompleted, includeTimelineTasks,
+      const snapshot = JSON.stringify([day, this.period, groups.map(g => [g.dateKey, g.file.path, g.todos]), start, end, showCompleted, includeTimelineTasks,
         settings.targetHeading, settings.headingLevel, settings.timestampPattern, settings.language, available, this.busy]);
       if (snapshot === this.snapshot) return;
       this.snapshot = snapshot;
-      const remaining = todos.filter(todo => !todo.completed).length;
-      this.paintHeader(file, remaining);
-      const visible = todos.filter(todo => showCompleted || !todo.completed);
-      if (!file || visible.length === 0) {
-        this.contentEl.createDiv({
-          cls: 'jp-todo-empty',
-          text: !available ? t('notice.dailyNotesRequired') : !file ? t('todo.noNote') : todos.length > 0 ? t('todo.allDone') : t('todo.empty'),
-        });
+      const remaining = groups.reduce((sum, g) => sum + g.todos.filter(todo => !todo.completed).length, 0);
+      this.paintHeader(remaining);
+      const hasTasks = groups.some(g => g.todos.length > 0);
+      if (!hasTasks || (!showCompleted && !remaining)) {
+        const emptyLabel = hasTasks ? 'todo.allDone' : weekly ? 'todo.emptyWeek' : files.length ? 'todo.empty' : 'todo.noNote';
+        this.contentEl.createDiv({ cls: 'jp-todo-empty', text: t(available ? emptyLabel : 'notice.dailyNotesRequired') });
         return;
       }
       const scope = this.addChild(new Component());
       this.renderScope = scope;
       const list = this.contentEl.createDiv({ cls: 'jp-todo-list' });
-      await Promise.all(visible.map(async todo => {
-        const row = list.createDiv({ cls: `jp-todo-row${todo.completed ? ' is-done' : ''}${todo.source === 'journal' ? ' jp-todo-row--timeline' : ''}` });
-        const checkTarget = row.createEl('label', { cls: 'jp-todo-check-target' });
-        const checkbox = checkTarget.createEl('input', {
-          cls: 'jp-todo-checkbox',
-          attr: { type: 'checkbox', 'aria-label': todo.text || t('todo.untitled') },
-        });
-        checkbox.checked = todo.completed;
-        checkbox.disabled = this.busy;
-        checkbox.addEventListener('change', () => {
-          void this.setCompleted(file, day, todo, checkbox.checked);
-        });
-        const body = row.createDiv({ cls: 'jp-todo-text' });
-        const text = body.createDiv({ cls: 'jp-todo-body' });
-        if (todo.source === 'journal') {
-          text.setAttr('title', todo.text || t('todo.untitled'));
-          const source = `${t('todo.timelineSource')} · ${todo.timestamp ?? ''}`;
-          const badge = row.createSpan({ cls: 'jp-todo-source', attr: { title: source, 'aria-label': source, role: 'img' } });
-          setIcon(badge, 'history');
-        }
-        await MarkdownRenderer.render(this.app, todo.text || t('todo.untitled'), text, file.path, scope);
-      }));
+      const renders: Promise<void>[] = [];
+      for (const { dateKey, file, todos } of groups) {
+        const visible = todos.filter(todo => showCompleted || !todo.completed);
+        if (!visible.length) continue;
+        if (weekly) list.createDiv({ cls: 'jp-todo-day', text: dateKey });
+        for (const todo of visible) renders.push(this.renderRow(list, scope, day, dateKey, file, todo));
+      }
+      await Promise.all(renders);
     } catch (err) {
       if (this.closed || generation !== this.generation) return;
-      console.error('[Journal Partner] reading today TODOs failed', err);
+      console.error('[Journal Partner] reading TODOs failed', err);
       this.snapshot = '';
-      this.paintHeader(null);
+      this.paintHeader();
       this.contentEl.createDiv({ cls: 'jp-todo-empty', text: t('todo.readFailed') });
     }
+  }
+
+  private async renderRow(list: HTMLElement, scope: Component, day: string, dateKey: string, file: TFile, todo: DailyTodo): Promise<void> {
+    const row = list.createDiv({ cls: `jp-todo-row${todo.completed ? ' is-done' : ''}${todo.source === 'journal' ? ' jp-todo-row--timeline' : ''}` });
+    const checkTarget = row.createEl('label', { cls: 'jp-todo-check-target' });
+    const checkbox = checkTarget.createEl('input', {
+      cls: 'jp-todo-checkbox',
+      attr: { type: 'checkbox', 'aria-label': todo.text || t('todo.untitled') },
+    });
+    checkbox.checked = todo.completed;
+    checkbox.disabled = this.busy;
+    checkbox.addEventListener('change', () => {
+      void this.setCompleted(file, day, dateKey, todo, checkbox.checked);
+    });
+    const body = row.createDiv({ cls: 'jp-todo-text' });
+    const text = body.createDiv({ cls: 'jp-todo-body' });
+    if (todo.source === 'journal') {
+      text.setAttr('title', todo.text || t('todo.untitled'));
+      const source = `${t('todo.timelineSource')} · ${todo.timestamp ?? ''}`;
+      const badge = row.createSpan({ cls: 'jp-todo-source', attr: { title: source, 'aria-label': source, role: 'img' } });
+      setIcon(badge, 'history');
+    }
+    await MarkdownRenderer.render(this.app, todo.text || t('todo.untitled'), text, file.path, scope);
   }
 
   private async addTodo(): Promise<void> {
@@ -351,7 +373,7 @@ export class TodayTodos extends Component {
   }
 
   private async setCompleted(
-    file: TFile, day: string, todo: DailyTodo, completed: boolean,
+    file: TFile, day: string, dateKey: string, todo: DailyTodo, completed: boolean,
   ): Promise<void> {
     if (this.busy || this.closed || !this.settings().todoEnabled) return;
     const settings = { ...this.settings(), todoIncludeTimelineTasks: this.includeTimelineTasks() };
@@ -359,7 +381,7 @@ export class TodayTodos extends Component {
     this.el.querySelectorAll<HTMLInputElement>('.jp-todo-checkbox').forEach(el => { el.disabled = true; });
     try {
       // A page left open across midnight must never edit yesterday as today.
-      if (day !== this.today() || getDailyNote(moment(), getAllDailyNotes())?.path !== file.path) {
+      if (day !== this.today() || getDailyNote(moment(dateKey, 'YYYY-MM-DD'), getAllDailyNotes())?.path !== file.path) {
         throw new Error(t('todo.changed'));
       }
       const editor = this.findEditor(file);
