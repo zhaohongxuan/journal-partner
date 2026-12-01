@@ -92,6 +92,13 @@ export default class JournalPartnerPlugin extends Plugin {
       CAPTURE_VIEW_TYPE,
       leaf => new JournalCaptureView(leaf, this),
     );
+    if (Platform.isMobile) {
+      const syncNavbar = () => this.syncMobileNavbar();
+      this.registerEvent(this.app.workspace.on('active-leaf-change', syncNavbar));
+      this.registerEvent(this.app.workspace.on('layout-change', syncNavbar));
+      this.app.workspace.onLayoutReady(syncNavbar);
+      this.register(() => document.body.removeClass('jp-hide-mobile-navbar'));
+    }
     this.addCommand({
       id: 'open-capture-view',
       name: t('cmd.openSidebar'),
@@ -624,8 +631,17 @@ export default class JournalPartnerPlugin extends Plugin {
     setLanguage(this.settings.language);
   }
 
+  private syncMobileNavbar(): void {
+    if (!Platform.isMobile) return;
+    const active = this.app.workspace.activeLeaf;
+    const visible = active?.view.getViewType() === CAPTURE_VIEW_TYPE &&
+      !(this.isInRightSidebar(active) && this.app.workspace.rightSplit.collapsed);
+    document.body.toggleClass('jp-hide-mobile-navbar', this.settings.hideMobileNavbar && visible);
+  }
+
   async saveSettings() {
     await this.saveData(this.settings);
+    this.syncMobileNavbar();
     this.applyCSSVariables();
     this.refreshEditors();
     // Habit config and the quote-button toggle live in settings but are
@@ -637,8 +653,8 @@ export default class JournalPartnerPlugin extends Plugin {
         view.refreshTodayTodosNow();
         view.refreshHabitBarNow();
         view.refreshQuoteButton();
-        // The wide-layout toggle changes the root layout class immediately.
         view.refreshLayoutNow();
+        view.applyTimelineTheme();
       }
     });
   }
@@ -1284,6 +1300,28 @@ class JournalPartnerSettingTab extends PluginSettingTab {
           this.plugin.refreshCaptureViews();
         });
       });
+
+    new Setting(containerEl)
+      .setName(t('settings.timelineTheme'))
+      .addDropdown(dropdown => dropdown
+        .addOption('bubble', t('settings.timelineThemeBubble'))
+        .addOption('card', t('settings.timelineThemeCard'))
+        .setValue(this.plugin.settings.timelineTheme)
+        .onChange(async value => {
+          if (value !== 'bubble' && value !== 'card') return;
+          this.plugin.settings.timelineTheme = value;
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName(t('settings.hideMobileNavbar'))
+      .setDesc(t('settings.hideMobileNavbarDesc'))
+      .addToggle(toggle => toggle
+        .setValue(this.plugin.settings.hideMobileNavbar)
+        .onChange(async hidden => {
+          this.plugin.settings.hideMobileNavbar = hidden;
+          await this.plugin.saveSettings();
+        }));
 
     // ── Timestamp Settings ────────────────────────────────────────────────
     new Setting(containerEl).setName(t('settings.heading.timestamp')).setHeading();

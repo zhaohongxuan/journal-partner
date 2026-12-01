@@ -57,6 +57,8 @@ export interface JournalPartnerSettings {
   submitShortcut: string;
   /** Entry display order in the timeline: 'desc' (newest first, default) | 'asc' (oldest first) */
   sortOrder: 'desc' | 'asc';
+  timelineTheme: 'bubble' | 'card';
+  hideMobileNavbar: boolean;
   /** Preset tags shown in the capture input's quick-tag picker. Each entry is a raw tag token, e.g. '#log/fitness'. */
   presetTags: string[];
   /** Tags auto-selected (shown as chips) every time the capture input opens. Empty = none. Subset of presetTags. */
@@ -139,6 +141,8 @@ export const DEFAULT_SETTINGS: JournalPartnerSettings = {
   imageFolder: '',
   submitShortcut: 'shift+enter',
   sortOrder: 'desc',
+  timelineTheme: 'bubble',
+  hideMobileNavbar: false,
   presetTags: ['#log/fitness', '#log/code'],
   defaultTags: [],
   maxDiaryTags: 15,

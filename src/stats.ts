@@ -223,7 +223,7 @@ function computeLongestStreak(dailyMap: Map<string, DayStats>): number {
   let prev: number | null = null;
 
   for (const k of keys) {
-    const t = Date.parse(k + 'T00:00:00');
+    const t = Date.parse(k + 'T00:00:00Z');
     if (prev !== null && t - prev === 86_400_000) {
       current++;
     } else {
@@ -299,6 +299,28 @@ export function computeYearStats(
     mostCommonHour: computeMostCommonHour(histogram),
     dailyMap,
   };
+}
+
+/** Summarize cached days within the inclusive YYYY-MM-DD bounds. */
+export function summarizeStatsPeriod(yearStats: YearStats[], startKey: string, endKey: string) {
+  const dailyMap = new Map<string, DayStats>();
+  for (const year of yearStats) {
+    for (const [key, day] of year.dailyMap) {
+      if (key >= startKey && key <= endKey) dailyMap.set(key, day);
+    }
+  }
+
+  let totalEntries = 0;
+  let totalWords = 0;
+  let totalAudios = 0;
+  let writingDays = 0;
+  for (const day of dailyMap.values()) {
+    totalEntries += day.entryCount;
+    totalWords += day.wordCount;
+    totalAudios += day.audioCount;
+    if (day.entryCount > 0 || day.wordCount > 0) writingDays++;
+  }
+  return { totalEntries, totalWords, totalAudios, writingDays, longestStreak: computeLongestStreak(dailyMap), dailyMap };
 }
 
 /**

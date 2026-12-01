@@ -10,6 +10,7 @@ class Plugin {
   constructor(app) { this.app = app; }
   async loadData() { return this.app.saved; }
   register(cleanup) { this.cleanups.push(cleanup); }
+  registerEvent(ref) { if (ref && typeof ref.off === 'function') this.cleanups.push(() => ref.off()); }
   unload() { for (const cleanup of this.cleanups) cleanup(); }
   registerView(type, factory) { this.views.set(type, factory); }
   registerEditorExtension() {}
@@ -34,6 +35,7 @@ const host = globalThis.__jpStartupViewTest = {
   Base: class {},
 };
 globalThis.window ??= {};
+globalThis.document ??= { body: { classList: { toggle() {}, add() {}, remove() {} }, toggleClass() {}, addClass() {}, removeClass() {} }, documentElement: { style: { setProperty() {}, removeProperty() {} } } };
 
 const { outputFiles } = await build({
   entryPoints: [new URL('../src/main.ts', import.meta.url).pathname],
@@ -76,7 +78,7 @@ const { default: JournalPartnerPlugin } = await import(`data:text/javascript;bas
 
 async function setup({ saved, restored = false, dock = 'editor', mobile = false } = {}) {
   host.Platform.isMobile = mobile;
-  const state = { ready: [], leaves: [], revealed: [], rightRequests: 0, editorRequests: 0, setStates: [], detached: [] };
+  const state = { ready: [], leaves: [], revealed: [], rightRequests: 0, editorRequests: 0, setStates: [], detached: [], workspaceEvents: [] };
   const rightSplit = {};
   let plugin;
   const makeLeaf = parent => {
@@ -93,6 +95,7 @@ async function setup({ saved, restored = false, dock = 'editor', mobile = false 
   };
   const workspace = {
     rightSplit,
+    on(name, callback) { state.workspaceEvents.push([name, callback]); return { off() {} }; },
     onLayoutReady(callback) { state.ready.push(callback); },
     getLeavesOfType(type) {
       assert.equal(type, 'journal-partner-capture');
