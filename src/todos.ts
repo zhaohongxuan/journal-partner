@@ -197,6 +197,52 @@ export function setDailyTodoCompleted(
   return content.slice(0, offset) + (completed ? 'x' : ' ') + content.slice(offset + 1);
 }
 
+/** Replace only a task's descriptive text, keeping its marker, checkbox and timestamp bytes. */
+export function setDailyTodoText(
+  content: string,
+  todo: DailyTodo,
+  text: string,
+  settings: DailyTodoSettings,
+): string {
+  const firstLine = /[^\r\n\u2028\u2029]*/.exec(text.trim())[0].trim();
+  if (!firstLine) throw new Error('Task text must be a nonblank single line.');
+  const current = parseDailyTodos(content, settings).find(candidate =>
+    candidate &&
+    candidate.lineIndex === todo.lineIndex
+    && candidate.sourceLine === todo.sourceLine
+    && candidate.source === todo.source);
+  if (!current) throw new Error('Daily task changed or is no longer in its configured section.');
+  const sourceLine = current.sourceLine;
+
+  // Locate the exact text span so bare URLs and other prefix-identical cases stay intact.
+  let textStart: number;
+  if (current.source === 'planning') {
+    textStart = TASK_RE.exec(sourceLine)[1].length + 2;
+    const after = /^[ \t]+/.exec(sourceLine.slice(textStart));
+    if (after) textStart += after[0].length;
+  } else {
+    const modern = /^([-*+]\s+)(\[[ xX]\][ \t]*)((?:\d{2}:\d{2})[ \t]*)?/.exec(sourceLine);
+    if (modern && modern[3]) {
+      // Modern format: - [ ] HH:MM text
+      textStart = modern[1].length + modern[2].length + modern[3].length;
+    } else {
+      // Legacy format: - HH:MM [ ] text
+      const markerLength = /^[-*+]\s+/.exec(sourceLine)[0].length;
+      textStart = markerLength + current.timestamp.length;
+      const legacy = /^(\s+\[[ xX]\][ \t]*)/.exec(sourceLine.slice(textStart));
+      textStart += legacy[1].length;
+    }
+  }
+  const remainder = sourceLine.slice(textStart);
+  const head = current.text.split(/\r\n|\r|\n/, 1)[0].trim();
+  if (!remainder.startsWith(head) || remainder.slice(head.length).trim() !== '') {
+    throw new Error('Task text span could not be located safely.');
+  }
+  if (current.text === firstLine) return content;
+  const offset = sourceLines(content)[current.lineIndex].offset + textStart;
+  return content.slice(0, offset) + firstLine + content.slice(offset + head.length);
+}
+
 /** Parse tasks between full Markdown headings (normally ## Planning / ## Journal). */
 export function parsePlanningTodos(content: string, startHeading: string, endHeading: string): PlanningTodo[] {
   return parseLines(sourceLines(content), startHeading, endHeading);

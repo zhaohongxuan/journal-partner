@@ -189,3 +189,46 @@ test('rejects unchanged task lines moved outside scope, hidden in fences, or dis
   assert.throws(() => set(planning.replace('plain', '## Journal'), plan, true), /changed|section/);
   assert.throws(() => set(planning, plan, true, { todoStartHeading: '## Other' }), /changed|section/);
 });
+
+const setText = (content, todo, text, overrides = {}) =>
+  T.setDailyTodoText(content, todo, text, { ...defaults, ...overrides });
+const parseTask = (content, lineIndex) => parse(content).find(todo => todo.lineIndex === lineIndex);
+
+test('renames only the descriptive text of planning and journal tasks, preserving all other bytes', () => {
+  const planningContent = '## Planning\n- [ ] old plan\n+ [X] done plan\n## Journal';
+  const plan = parseTask(planningContent, 1);
+  assert.equal(setText(planningContent, plan, 'new plan'), '## Planning\n- [ ] new plan\n+ [X] done plan\n## Journal');
+  const done = parseTask(planningContent, 2);
+  assert.equal(setText(planningContent, done, 'renamed'), '## Planning\n- [ ] old plan\n+ [X] renamed\n## Journal');
+
+  const journalContent = '## Journal\n- [ ] 08:00 modern task\n* 09:00 [X] legacy task\n- 10:00 memo\n';
+  const modern = parseTask(journalContent, 1);
+  assert.equal(setText(journalContent, modern, 'modern renamed'), '## Journal\n- [ ] 08:00 modern renamed\n* 09:00 [X] legacy task\n- 10:00 memo\n');
+  const legacy = parseTask(journalContent, 2);
+  assert.equal(setText(journalContent, legacy, 'legacy renamed'), '## Journal\n- [ ] 08:00 modern task\n* 09:00 [X] legacy renamed\n- 10:00 memo\n');
+  // Memos are not tasks and can never be targeted as an editable row.
+  assert.equal(parseTask(journalContent, 3), undefined);
+});
+
+test('renaming is byte-exact for CRLF and indented list markers and leaves prefix-identical text intact', () => {
+  const content = '## Planning\r\n  1) [ ]  oldhttp\r\n## Journal';
+  const todo = parse(content)[0];
+  assert.equal(setText(content, todo, 'newhttp'), '## Planning\r\n  1) [ ]  newhttp\r\n## Journal');
+  const journal = '## Journal\n- [ ] 08:00 http://a.example/x\n';
+  assert.equal(setText(journal, parseTask(journal, 1), 'http://b.example/y'), '## Journal\n- [ ] 08:00 http://b.example/y\n');
+});
+
+test('renaming to identical text is a no-op and unsupported text is rejected before edits', () => {
+  const source = '## Journal\n- [ ] 08:00 same\n';
+  const todo = parseTask(source, 1);
+  assert.equal(setText(source, todo, 'same'), source);
+  assert.throws(() => setText(source, todo, '   '), /nonblank/);
+  for (const stale of [
+    source.replace('same', 'moved'), source.replace('[ ]', '[x]'), source.replace('08:00', '08:01'),
+    source.replace('## Journal\n', '## Journal\ninserted\n'),
+  ]) {
+    assert.throws(() => setText(stale, todo, 'renamed'), /changed|section/);
+  }
+  // Only the first line of a multi-line submission is written.
+  assert.equal(setText(source, todo, 'first\nsecond'), '## Journal\n- [ ] 08:00 first\n');
+});

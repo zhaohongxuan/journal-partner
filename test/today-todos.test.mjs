@@ -69,7 +69,7 @@ class EventTargetStub {
     this.listeners.get(name).add(fn);
   }
   removeEventListener(name, fn) { this.listeners.get(name)?.delete(fn); }
-  dispatch(name) { for (const fn of this.listeners.get(name) ?? []) fn({ target: this, preventDefault() {} }); }
+  dispatch(name, extra = {}) { for (const fn of this.listeners.get(name) ?? []) fn({ target: this, preventDefault() {}, ...extra }); }
   on(name, fn) { this.addEventListener(name, fn); return { off: () => this.removeEventListener(name, fn) }; }
 }
 
@@ -98,7 +98,9 @@ class Element extends EventTargetStub {
   createSpan(options) { return this.createEl('span', options); }
   value = '';
   setAttr(key, value) { this.attr[key] = value; }
+  addClass(cls) { if (!this.cls.split(' ').includes(cls)) this.cls = `${this.cls} ${cls}`.trim(); }
   focus() {}
+  select() {}
   hide() { this.hidden = true; }
   show() { this.hidden = false; }
   empty() { this.children.forEach(child => { child.parent = null; }); this.children = []; }
@@ -635,4 +637,86 @@ test('an older pending refresh cannot replace the latest settings render', async
   await settle();
   assert.equal(f.root().hidden, true);
   assert.equal(f.boxes().length, 0);
+});
+
+test('mock recognises textareas and edit controls used by inline task editing', async t => {
+  const f = fixture(t, '## Planning\n- [ ] editable\n## Journal');
+  f.component.load();
+  await settle();
+  const edit = f.parent.querySelectorAll('.jp-todo-edit-button');
+  assert.equal(edit.length, 1);
+  edit[0].dispatch('click');
+  await settle();
+  const input = f.parent.querySelectorAll('.jp-todo-edit-input');
+  assert.equal(input.length, 1);
+  assert.equal(input[0].tag, 'textarea');
+  assert.equal(input[0].value, 'editable');
+  assert.equal(f.parent.querySelectorAll('.jp-todo-row--editing').length, 1);
+  assert.equal(f.parent.querySelectorAll('.jp-todo-edit-button').length, 0);
+  const cancel = f.parent.querySelectorAll('.jp-todo-edit-cancel');
+  assert.equal(cancel.length, 1);
+  cancel[0].dispatch('click');
+  await settle();
+  assert.equal(f.parent.querySelectorAll('.jp-todo-row--editing').length, 0);
+  assert.equal(f.parent.querySelectorAll('.jp-todo-checkbox').length, 1);
+});
+
+test('saving the inline editor rewrites only the task text on disk and refreshes the list', async t => {
+  const f = fixture(t, '## Planning\n- [ ] first\n- [x] done\n## Journal', { todoShowCompleted: true });
+  f.component.load();
+  await settle();
+  const before = f.state.disk;
+  f.parent.querySelectorAll('.jp-todo-edit-button')[0].dispatch('click');
+  await settle();
+  const input = f.parent.querySelectorAll('.jp-todo-edit-input')[0];
+  input.value = 'renamed task';
+  f.parent.querySelectorAll('.jp-todo-edit-form')[0].dispatch('submit');
+  await settle();
+  assert.equal(f.state.disk, before.replace('- [ ] first', '- [ ] renamed task'));
+  assert.equal(f.boxes()[0].attr['aria-label'], 'renamed task');
+  assert.equal(f.parent.querySelectorAll('.jp-todo-edit-input').length, 0);
+  assert.equal(f.state.taskChanges, 1);
+  assert.deepEqual(host.notices, []);
+});
+
+test('escape cancels editing without touching the note, and an unchanged text is a no-op', async t => {
+  const f = fixture(t, '## Planning\n- [ ] keep\n## Journal');
+  f.component.load();
+  await settle();
+  f.parent.querySelectorAll('.jp-todo-edit-button')[0].dispatch('click');
+  await settle();
+  const input = f.parent.querySelectorAll('.jp-todo-edit-input')[0];
+  input.value = 'discarded';
+  input.dispatch('keydown', { key: 'Escape', preventDefault() {} });
+  await settle();
+  assert.equal(f.state.disk, '## Planning\n- [ ] keep\n## Journal');
+  assert.equal(f.parent.querySelectorAll('.jp-todo-edit-input').length, 0);
+
+  f.parent.querySelectorAll('.jp-todo-edit-button')[0].dispatch('click');
+  await settle();
+  f.parent.querySelectorAll('.jp-todo-edit-input')[0].value = 'keep';
+  f.parent.querySelectorAll('.jp-todo-edit-form')[0].dispatch('submit');
+  await settle();
+  assert.equal(f.state.processes, 0);
+  assert.equal(f.state.disk, '## Planning\n- [ ] keep\n## Journal');
+});
+
+test('editing a weekly row updates the task text in its own daily note', async t => {
+  const f = fixture(t, '## Planning\n## Journal', { todoShowCompleted: false });
+  f.addNote('2026-11-09', '## Planning\n- [ ] monday task\n## Journal');
+  f.addNote('2026-11-11', '## Planning\n- [ ] wednesday task\n## Journal');
+  f.component.load();
+  await settle();
+  f.periodButtons()[1].dispatch('click');
+  await settle();
+  const texts = () => f.parent.querySelectorAll('.jp-todo-body').map(el => el.text ?? '');
+  const index = texts().findIndex(text => text.includes('monday'));
+  assert.ok(index >= 0);
+  f.parent.querySelectorAll('.jp-todo-edit-button')[index].dispatch('click');
+  await settle();
+  f.parent.querySelectorAll('.jp-todo-edit-input')[0].value = 'monday renamed';
+  f.parent.querySelectorAll('.jp-todo-edit-form')[0].dispatch('submit');
+  await settle();
+  assert.equal(f.contents.get('daily/2026-11-09.md'), '## Planning\n- [ ] monday renamed\n## Journal');
+  assert.equal(f.contents.get('daily/2026-11-11.md'), '## Planning\n- [ ] wednesday task\n## Journal');
 });
