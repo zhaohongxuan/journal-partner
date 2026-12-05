@@ -167,7 +167,7 @@
   background: transparent;
 }
 
-/* Today's planning tasks, below the habit card. */
+/* Planning tasks, below the habit card. */
 .jp-today-todos {
   padding: 12px 14px;
   border: 1px solid var(--background-modifier-border);
@@ -180,6 +180,7 @@
 .jp-todo-add-button svg { width: 16px; height: 16px; }
 .jp-todo-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 7px;
   min-height: 26px;
@@ -227,6 +228,47 @@
 .jp-todo-timeline-toggle svg,
 .jp-todo-visibility-toggle svg,
 .jp-todo-add-toggle svg { width: 15px; height: 15px; }
+.jp-todo-period {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 100%;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--background-secondary);
+}
+.jp-todo-period .jp-todo-period-button {
+  height: auto;
+  min-height: 24px;
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 5px;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.jp-todo-period .jp-todo-period-button:hover { background: var(--background-modifier-hover); }
+.jp-todo-period .jp-todo-period-button[aria-pressed="true"] {
+  background: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: inset 0 0 0 1px var(--background-modifier-border);
+  font-weight: 600;
+}
+.jp-todo-period .jp-todo-period-button:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 0;
+}
+.jp-todo-day {
+  margin: 8px 0 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.jp-todo-day:first-child { margin-top: 2px; }
 .jp-todo-list {
   max-height: 240px;
   margin-top: 6px;
@@ -262,6 +304,36 @@
   color: var(--text-muted); background: var(--background-modifier-hover);
 }
 .jp-todo-source svg { width: 12px; height: 12px; }
+.jp-todo-edit-button {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 24px;
+  width: 24px; height: 24px; margin: 5px 0 0 4px; padding: 0; border: 0; border-radius: 5px;
+  box-shadow: none; background: transparent; color: var(--text-faint); cursor: pointer; opacity: 0;
+  transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
+}
+.jp-todo-edit-button svg { width: 13px; height: 13px; }
+.jp-todo-row:hover .jp-todo-edit-button,
+.jp-todo-row:focus-within .jp-todo-edit-button { opacity: 1; }
+.jp-todo-edit-button:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.jp-todo-edit-button:focus-visible { opacity: 1; outline: 2px solid var(--interactive-accent); outline-offset: 0; }
+.jp-todo-edit-button:disabled { cursor: wait; opacity: .4; }
+.jp-todo-row--editing .jp-todo-edit-button { display: none; }
+.jp-todo-edit-form { display: flex; align-items: flex-start; gap: 4px; }
+.jp-todo-edit-input {
+  flex: 1; min-width: 0; min-height: 30px; max-height: 140px; resize: vertical;
+  padding: 4px 7px; border: 1px solid var(--interactive-accent); border-radius: 6px;
+  background: var(--background-primary); color: var(--text-normal);
+  font-family: inherit; font-size: 13px; line-height: 20px;
+}
+.jp-todo-edit-cancel,
+.jp-todo-edit-save {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 26px;
+  width: 26px; height: 26px; margin-top: 2px; padding: 0; border: 0; border-radius: 6px;
+  box-shadow: none; background: var(--background-modifier-hover); color: var(--text-muted); cursor: pointer;
+}
+.jp-todo-edit-cancel svg, .jp-todo-edit-save svg { width: 14px; height: 14px; }
+.jp-todo-edit-cancel:hover { color: var(--text-normal); }
+.jp-todo-edit-save { background: var(--interactive-accent); color: var(--text-on-accent); }
+@media (hover: none) { .jp-todo-edit-button { opacity: 1; } }
 .jp-todo-row--timeline .jp-todo-body {
   height: 22px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }

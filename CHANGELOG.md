@@ -5,6 +5,19 @@ All notable changes to **Journal Partner** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.28.0] — 2026-12-02
+
+### Added
+
+- TODO 卡片可在今日与本周之间切换：本周按周一至周日读取每日日记，按日期分组展示并汇总未完成数。
+- TODO 卡片支持行内编辑待办：悬停或聚焦条目出现铅笔按钮，Enter 保存、Esc 取消，只改写任务文字并保留标记、复选框与时间戳。
+- 新增自定义时间格式设置与启动时自动打开记录界面。
+- 时间线气泡标签支持点击进入筛选模式。
+
+### Changed
+
+- 勾选或编辑待办仅更新任务所属日期的日记，兼容已打开编辑器与磁盘原子写入。
+
 ## [2.27.0] — 2026-11-28
 
 ### Added
