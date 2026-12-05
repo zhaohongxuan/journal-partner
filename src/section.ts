@@ -52,6 +52,7 @@ export interface JournalPartnerSettings {
   sortOrder: 'desc' | 'asc';
   timelineTheme: 'bubble' | 'card';
   hideMobileNavbar: boolean;
+  floatingCaptureEnabled: boolean;
   /** Preset tags shown in the capture input's quick-tag picker. Each entry is a raw tag token, e.g. '#log/fitness'. */
   presetTags: string[];
   /** Tags auto-selected (shown as chips) every time the capture input opens. Empty = none. Subset of presetTags. */
@@ -133,6 +134,7 @@ export const DEFAULT_SETTINGS: JournalPartnerSettings = {
   sortOrder: 'desc',
   timelineTheme: 'bubble',
   hideMobileNavbar: false,
+  floatingCaptureEnabled: true,
   presetTags: ['#log/fitness', '#log/code'],
   defaultTags: [],
   maxDiaryTags: 15,

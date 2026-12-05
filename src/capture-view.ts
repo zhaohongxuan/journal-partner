@@ -171,8 +171,34 @@ interface PendingImage {
   deleteOnRemove?: boolean;
 }
 
+export interface CaptureComposerHandle {
+  focus(): void;
+  /** True while submitting, fetching a quote, recording, or transcribing. */
+  isBusy(): boolean;
+  destroy(): void;
+}
+
 export class JournalCaptureView extends ItemView {
   private plugin: JournalPartnerPlugin;
+  private composer?: CaptureComposer;
+
+  /** Mount an independent capture editor. Destroy it when its host closes. */
+  static mountComposer(
+    plugin: JournalPartnerPlugin,
+    container: HTMLElement,
+    onSubmitted: () => void,
+  ): CaptureComposerHandle {
+    const composer = plugin.addChild(new CaptureComposer(plugin, container, onSubmitted));
+    composer.load();
+    return {
+      focus: () => { if (composer.input?.el.isConnected) composer.input.focus(); },
+      isBusy: () => composer.isBusy(),
+      destroy: () => plugin.removeChild(composer),
+    };
+  }
+
+  public resetSelectedTags(): void { this.composer?.resetSelectedTags(); }
+  public refreshQuoteButton(): void { this.composer?.refreshQuoteButton(); }
 
   // Top-level tab state
   private currentTab: 'capture' | 'stats' = 'capture';
@@ -205,55 +231,13 @@ export class JournalCaptureView extends ItemView {
   // and re-rolls to another random day.
 
   // DOM references (capture pane)
-  private inputCardEl!: HTMLElement;
   private timelineEl!: HTMLElement;
   private sentinelEl!: HTMLElement;
-  /** Capture text input — embedded Live Preview editor (textarea fallback). */
-  private input!: CaptureInput;
-  private submitBtn!: HTMLButtonElement;
-  private submitLabel!: HTMLSpanElement;
-  private taskBtn!: HTMLButtonElement;
-  private isTaskMode = false;
   /** Pending timers from {@link focusInputOnOpen}. Cleared on close / when the
    *  input is already focused, so we never steal focus long after opening. */
   private autoFocusTimers: number[] = [];
   /** Detaches the one-shot listeners that cancel pending auto-focus retries. */
   private autoFocusCancel: (() => void) | null = null;
-
-  // Quick-tag picker (preset tags in the input card's left button row)
-  private tagBtn!: HTMLButtonElement;
-  private tagPickerEl!: HTMLElement;
-  private tagPickerActive = false;
-  /** Tags selected for the entry being composed, shown as chips above the textarea. */
-  private selectedTags: string[] = [];
-  private tagChipsRowEl!: HTMLElement;
-
-  // Pending images — attached to the entry, previewed below the textarea,
-  // appended at the END of the text on submit.
-  private pendingImages: PendingImage[] = [];
-  private pendingImagesRowEl!: HTMLElement;
-  /** Dedupe keys for images already in the pending strip: `r:<url>` remote, `l:<path>` local. */
-  private knownImageUrls = new Set<string>();
-
-  // Random-quote ("金句") state
-  private quoteBtn!: HTMLButtonElement;
-  /** True while a pick is in flight — blocks double clicks. */
-  private quoteBusy = false;
-  /**
-   * The text we inserted last, so a second click replaces it ("roll again")
-   * instead of appending. Cleared as soon as the user edits the textarea, or
-   * when the range no longer matches the current value.
-   */
-  private lastQuoteRange: { from: number; to: number; text: string } | null = null;
-  /** Recently inserted highlight keys, so consecutive picks differ. */
-  private recentQuoteKeys: string[] = [];
-  /** Book of the most recent pick — the target of "another line from this book". */
-  private lastQuoteBookId: string | null = null;
-  /**
-   * Dedupe stamp for the same-book gesture. On macOS a Ctrl+click can arrive as
-   * both `contextmenu` and `click`; without this the pick would run twice.
-   */
-  private lastSameBookTrigger = 0;
 
   /** Today's planning tasks, below the habit card. */
   private todayTodos: TodayTodos | null = null;
@@ -261,16 +245,6 @@ export class JournalCaptureView extends ItemView {
   // Habit check-in module
   private habitBarEl!: HTMLElement;
   private habitRefreshTimer: number | null = null;
-
-  // Autocomplete state
-  private autocompletePopupEl!: HTMLElement;
-  private autocompleteItemsEl!: HTMLElement;
-  private autocompleteActive = false;
-  private autocompleteType: '@' | '#' | null = null;
-  private autocompleteSelectedIndex = 0;
-  private autocompleteSuggestions: string[] = [];
-  private autocompleteStartPos = 0;  // position of @ or #
-  private autocompleteQuery = '';
 
   // DOM references (stats pane)
   private statsToolbarEl!: HTMLElement;
@@ -344,10 +318,6 @@ export class JournalCaptureView extends ItemView {
   /** Floating "back to top" button, revealed once the stream is scrolled down. */
   private scrollTopBtnEl: HTMLElement | null = null;
 
-  // ── Quick-record via URL scheme ──────────────────────────────────────────
-  /** Bound to the inner startRecording closure once buildInputCard runs. */
-  private startRecordingFn: (() => Promise<void>) | null = null;
-
   /**
    * Called by the plugin's URL handler when `cmd=record` is received.
    * Ensures the capture pane is visible, then starts recording immediately.
@@ -361,12 +331,12 @@ export class JournalCaptureView extends ItemView {
     // somewhere visible.
     if (this.timelineMode !== 'daily') this.restoreDailyMode();
 
-    if (this.startRecordingFn) {
-      await this.startRecordingFn();
+    if (this.composer?.startRecordingFn) {
+      await this.composer.startRecordingFn();
     } else {
       // If the view isn't fully built yet, retry once the event loop settles
       window.setTimeout(runAsync(async () => {
-        if (this.startRecordingFn) await this.startRecordingFn();
+        if (this.composer?.startRecordingFn) await this.composer.startRecordingFn();
       }), 200);
     }
   }
@@ -406,7 +376,12 @@ export class JournalCaptureView extends ItemView {
     // Sticky header: input card + inline search/review UI + timeline toolbar
     // stay pinned while the timeline stream scrolls underneath.
     const stickyHeader = this.capturePaneEl.createDiv({ cls: 'jp-capture-sticky' });
-    this.buildInputCard(stickyHeader);
+    this.composer = this.addChild(new CaptureComposer(this.plugin, stickyHeader, async () => {
+      if (!this.days.some(day => day.date.isSame(moment(), 'day'))) await this.fullRebuild();
+      const scroller = this.containerEl.children[1] as HTMLElement;
+      scroller.scrollTo({ top: 0, behavior: 'smooth' });
+    }));
+    this.composer.load();
     this.buildTimelineToolbar(stickyHeader);
     this.buildInlineSearchBar(stickyHeader);
     // Move the live planning widgets between compact timeline and desktop
@@ -542,22 +517,11 @@ export class JournalCaptureView extends ItemView {
       this.restoreDailyMode();
     });
 
-    // Close the tag picker when clicking anywhere outside the input card.
-    // The tag button stops propagation on its own click, so toggling still
-    // works; this only closes when the user clicks elsewhere. Listen on the
-    // view's own document so it also works when the view is in a popout
-    // window (clicks there fire in the popout's document, not the main one).
-    this.registerDomEvent(this.containerEl.ownerDocument, 'click', (evt: MouseEvent) => {
-      if (!this.tagPickerActive) return;
-      const target = evt.target as HTMLElement;
-      if (this.inputCardEl.contains(target)) return;
-      this.tagPickerEl.hide();
-      this.tagBtn.removeClass('is-active');
-      this.tagPickerActive = false;
-    });
   }
 
   async onClose(): Promise<void> {
+    if (this.composer) this.removeChild(this.composer);
+    this.composer = undefined;
     if (this.todayTodos) this.removeChild(this.todayTodos);
     this.todayTodos = null;
     if (this.rerenderTimer !== null) {
@@ -673,7 +637,7 @@ export class JournalCaptureView extends ItemView {
     if (tab === 'capture') {
       this.capturePaneEl.show();
       this.statsPaneEl.hide();
-      this.inputCardEl.show();
+      this.composer?.inputCardEl.show();
 
       // Coming from stats — the timeline may be stale, rebuild it in daily mode
       if (prevTab !== 'capture' && !opts.skipCaptureRebuild) {
@@ -683,7 +647,7 @@ export class JournalCaptureView extends ItemView {
       // stats tab
       this.capturePaneEl.hide();
       this.statsPaneEl.show();
-      this.inputCardEl.show();
+      this.composer?.inputCardEl.show();
 
       if (this.statsPaneEl.childElementCount === 0) {
         this.buildStatsPane();
@@ -1152,6 +1116,8 @@ export class JournalCaptureView extends ItemView {
     }
     // Keep any other open capture views' hearts in sync.
     this.app.workspace.getLeavesOfType(CAPTURE_VIEW_TYPE).forEach(leaf => {
+      // A floating capture composer also uses this view type internally; it
+      // owns its own refresh path and must not be rebuilt as a sidebar pane.
       if (leaf.view instanceof JournalCaptureView) leaf.view.refreshFavoriteHearts();
     });
   }
@@ -1389,863 +1355,6 @@ export class JournalCaptureView extends ItemView {
   }
 
 
-  private buildInputCard(root: HTMLElement) {
-    this.inputCardEl = root.createDiv({ cls: 'jp-capture-card' });
-
-    const inputWrapper = this.inputCardEl.createDiv({ cls: 'jp-capture-input-wrapper' });
-    this.tagChipsRowEl = inputWrapper.createDiv({ cls: 'jp-tag-chips' });
-    this.resetSelectedTags();
-
-    this.tagPickerEl = inputWrapper.createDiv({ cls: 'jp-tag-picker' });
-    this.buildTagPickerItems();
-    this.tagPickerEl.hide();
-
-    this.input = createCaptureInput(this.app, inputWrapper, this, {
-      placeholder: t('capture.placeholder'),
-      submitShortcut: () => this.plugin.settings.submitShortcut,
-      onSubmit: () => { void this.handleSubmit(); },
-      onChange: userEdit => this.onInputChanged(userEdit),
-    });
-
-    // Empty card chrome should be as easy to activate as the editor itself.
-    // Keep this synchronous for the iOS keyboard, and only handle bare
-    // containers: editor selections, tag chips, previews and buttons own
-    // their clicks and must not have their focus/caret changed here.
-    this.registerDomEvent(this.inputCardEl, 'click', evt => {
-      if (evt.defaultPrevented || evt.button !== 0) return;
-      const target = evt.target;
-      if (
-        target !== this.inputCardEl &&
-        target !== inputWrapper &&
-        target !== this.input.el &&
-        target !== this.tagChipsRowEl &&
-        target !== this.pendingImagesRowEl
-      ) return;
-      this.input.focus();
-    });
-
-    // Pending-image strip — below the input, shows thumbnails of images
-    // attached to the entry (links stay out of the text).
-    this.pendingImagesRowEl = inputWrapper.createDiv({ cls: 'jp-pending-images' });
-    this.refreshPendingImages();
-
-    // Our own suggestion popup — only used by the textarea fallback (the
-    // embedded editor uses Obsidian's suggesters + MentionSuggest). Capture
-    // phase so arrow/Enter/Escape are handled before the input sees them.
-    inputWrapper.addEventListener('keydown', evt => {
-      if (!this.autocompleteActive || evt.isComposing) return;
-      let handled = true;
-      if (evt.key === 'ArrowUp') this.navigateSuggestions('up');
-      else if (evt.key === 'ArrowDown') this.navigateSuggestions('down');
-      else if (evt.key === 'Enter' || evt.key === 'Tab') this.selectCurrentSuggestion();
-      else if (evt.key === 'Escape') this.hideAutocompletePopup();
-      else handled = false;
-      if (handled) {
-        evt.preventDefault();
-        evt.stopPropagation();
-      }
-    }, true);
-    // Image paste — handled by github-image-uploader when it's installed and
-    // enabled: its document CAPTURE-phase listener runs first and calls
-    // stopImmediatePropagation, so this listener never fires. Without the
-    // uploader we fall back to staging the pasted image locally (saved to the
-    // vault at submit time).
-    //
-    // Capture phase on the input itself: the embedded editor's own paste
-    // handler would otherwise save the image as a vault attachment right away.
-    // An element listener also works when the view lives in a popout window.
-    this.registerDomEvent(this.input.el, 'paste', (evt: ClipboardEvent) => {
-      const items = evt.clipboardData?.items;
-      if (!items) return;
-      for (const item of Array.from(items)) {
-        if (item.kind !== 'file' || !item.type.startsWith('image/')) continue;
-        evt.preventDefault();
-        evt.stopPropagation();
-        const blob = item.getAsFile();
-        if (!blob) continue;
-        void (async () => {
-          try {
-            const saved = await this.saveImageLocallyForPending(blob);
-            if (saved) new Notice(t('notice.imageStaged'));
-          } catch (err) {
-            new Notice(t('notice.imageFailed', { msg: err instanceof Error ? err.message : String(err) }));
-          }
-        })();
-        return;
-      }
-    }, { capture: true });
-    // Image drag & drop is not supported — tell the user to paste instead.
-    // Capture phase so the editor doesn't import dropped files itself.
-    this.registerDomEvent(this.input.el, 'drop', (e: DragEvent) => {
-      const files = e.dataTransfer?.files;
-      if (!files) return;
-      for (const file of Array.from(files)) {
-        if (!file.type.startsWith('image/')) continue;
-        e.preventDefault();
-        e.stopPropagation();
-        new Notice(t('notice.imageNoDrag'));
-        return;
-      }
-    }, { capture: true });
-    this.registerDomEvent(this.input.el, 'dragover', (e: DragEvent) => {
-      if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
-    }, { capture: true });
-
-    // Autocomplete popup
-    this.autocompletePopupEl = inputWrapper.createDiv({ cls: 'jp-autocomplete-popup' });
-    this.autocompleteItemsEl = this.autocompletePopupEl.createDiv({ cls: 'jp-autocomplete-items' });
-    this.autocompletePopupEl.addEventListener('click', (evt) => {
-      const item = (evt.target as HTMLElement).closest('.jp-autocomplete-item');
-      if (!item) return;
-      const index = Array.from(this.autocompleteItemsEl.querySelectorAll('.jp-autocomplete-item')).indexOf(item);
-      if (index >= 0) {
-        this.autocompleteSelectedIndex = index;
-        this.selectCurrentSuggestion();
-      }
-    });
-
-
-    // Hidden file input for image upload
-    const recBar = this.inputCardEl.createDiv({ cls: 'jp-recording-bar' });
-    recBar.hide();
-    const recWaveRow = recBar.createDiv({ cls: 'jp-recording-wave-row' });
-    const recCanvas = recWaveRow.createEl('canvas', { cls: 'jp-recording-waveform' });
-    const recMeta = recWaveRow.createDiv({ cls: 'jp-recording-meta' });
-    const recTime = recMeta.createSpan({ cls: 'jp-recording-time', text: '00:00' });
-    const recStatus = recMeta.createSpan({ cls: 'jp-recording-status', text: t('capture.recording') });
-    // Centered stop button shown beneath the waveform while recording.
-    const recStopBtn = recBar.createEl('button', {
-      cls: 'jp-recording-stop',
-      attr: { 'aria-label': t('common.cancel') },
-    });
-    setIcon(recStopBtn, 'square');
-
-    let mediaRecorder: MediaRecorder | null = null;
-    let audioChunks: Blob[] = [];
-    let recordingTimeout: number | null = null;
-    let audioCtx: AudioContext | null = null;
-    let analyser: AnalyserNode | null = null;
-    let rafId: number | null = null;
-    let recordStartedAt = 0;
-    // Realtime STT state
-    let realtimeProcessor: ScriptProcessorNode | null = null;
-    let realtimeTimer: number | null = null;
-    let segmentFrames: Float32Array[] = []; // current VAD segment being built
-    let vadSilenceSamples = 0; // consecutive silent samples within the segment
-    let vadSegmentSamples = 0; // total samples in the current segment
-    let lastTranscript = ''; // trailing text from the previous segment → prompt context
-    let realtimeBaseCursor = 0; // insertion point for streamed text
-    let realtimeRegionStart = 0; // textarea index where the streamed region begins
-    let realtimeActive = false; // whether live streaming is on for this session
-    let pendingFlush: Promise<void> = Promise.resolve(); // serialize segment sends
-    let vadFirstSegment = true; // until the first segment flushes, allow an early first-word cut
-    // Realtime STT swallows per-segment failures so one bad chunk doesn't kill
-    // the session — but the user must hear about a systemic failure (wrong
-    // endpoint/model/key) once, instead of "recording works, nothing appears".
-    let sttErrorNotified = false;
-    // VAD tuning (sample-based so it adapts to any sample rate).
-    const VAD_FRAME = 4096;            // ScriptProcessor buffer size
-    const VAD_ENERGY_RMS = 0.012;      // below this RMS → considered silence (lowered so brief in-speech dips aren't misread as pauses)
-    const VAD_SILENCE_CUT_SAMPLES = 0.45; // 450ms of silence ends a segment — long enough to ride through mid-sentence breaths
-    const VAD_MAX_SEG_SAMPLES = 4.0;   // force-cut a segment at 4s (caps worst-case latency)
-    const VAD_MIN_SEG_SAMPLES = 0.8;   // drop segments shorter than 0.8s
-    const VAD_FIRST_FLUSH_SAMPLES = 2.4; // first segment flushes early — but not so early it splits the opening sentence
-
-    const formatDuration = (ms: number) => {
-      const total = Math.floor(ms / 1000);
-      const m = String(Math.floor(total / 60)).padStart(2, '0');
-      const s = String(total % 60).padStart(2, '0');
-      return `${m}:${s}`;
-    };
-
-    const teardownAnalyser = () => {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-      if (realtimeTimer !== null) {
-        window.clearInterval(realtimeTimer);
-        realtimeTimer = null;
-      }
-      if (realtimeProcessor) {
-        try { realtimeProcessor.disconnect(); } catch { /* noop */ }
-        realtimeProcessor = null;
-      }
-      if (audioCtx) {
-        void audioCtx.close();
-        audioCtx = null;
-        analyser = null;
-      }
-      segmentFrames = [];
-      vadSilenceSamples = 0;
-      vadSegmentSamples = 0;
-      lastTranscript = '';
-    };
-
-    // Pick the best supported recording mime, preferring m4a (mp4) and
-    // gracefully degrading to webm. Chromium historically lacks audio/mp4
-    // support, so探测 is mandatory rather than hard-coding.
-    const pickRecordingMime = (): string => {
-      const candidates = [
-        'audio/mp4;codecs=mp4a.40.2',
-        'audio/mp4',
-        'audio/webm;codecs=opus',
-        'audio/webm',
-      ];
-      for (const t of candidates) {
-        try {
-          if (MediaRecorder.isTypeSupported(t)) return t;
-        } catch { /* keep probing */ }
-      }
-      return ''; // let the UA decide
-    };
-
-    const drawWaveform = () => {
-      if (!analyser || !recCanvas) {
-        rafId = null;
-        return;
-      }
-      const ctx2d = recCanvas.getContext('2d');
-      if (!ctx2d) {
-        rafId = null;
-        return;
-      }
-      const buf = new Uint8Array(analyser.fftSize);
-      analyser.getByteTimeDomainData(buf);
-      const w = recCanvas.width;
-      const h = recCanvas.height;
-      ctx2d.clearRect(0, 0, w, h);
-
-      const stroke = getComputedStyle(recBar)
-        .getPropertyValue('--jp-recording-stroke')
-        .trim() || '#7c3aed';
-      ctx2d.fillStyle = stroke;
-
-      // Symmetric capsule bars mirrored around the horizontal mid-line.
-      const barCount = 48;
-      const gap = Math.max(1, w * 0.012);
-      const barW = (w - gap * (barCount - 1)) / barCount;
-      const mid = h / 2;
-      const maxHalf = mid * 0.98; // let bars nearly touch the edges
-      const minHalf = Math.max(1, h * 0.05); // baseline so bars always read
-      const samplesPerBar = buf.length / barCount;
-      const r = barW / 2; // fully rounded → capsule
-      // Per-bar smoothing state, created once and reused across frames.
-      const smoother = drawWaveform as unknown as { _smooth?: Float32Array };
-      let smooth = smoother._smooth;
-      if (!smooth) {
-        smooth = new Float32Array(barCount);
-        smoother._smooth = smooth;
-      }
-      const gain = 2.4; // amplify raw mic level (typically 0.1–0.3)
-
-      for (let i = 0; i < barCount; i++) {
-        // Peak amplitude in this bar's slice of samples.
-        let peak = 0;
-        const start = Math.floor(i * samplesPerBar);
-        const end = Math.floor((i + 1) * samplesPerBar);
-        for (let j = start; j < end; j++) {
-          const v = Math.abs(buf[j] - 128) / 128; // 0..1
-          if (v > peak) peak = v;
-        }
-        // Non-linear expansion so quiet speech still moves the bars visibly:
-        // gain → clamp → sqrt curve lifts the lower end.
-        const expanded = Math.sqrt(Math.min(1, peak * gain));
-        // Smooth toward the new value to avoid jitter (attack/release).
-        const prev = smooth[i];
-        const target = expanded > prev ? expanded : prev * 0.82 + expanded * 0.18;
-        smooth[i] = target;
-        const half = Math.max(minHalf, target * maxHalf);
-        const x = i * (barW + gap);
-        // Top + bottom mirrored capsules.
-        if (typeof ctx2d.roundRect === 'function') {
-          ctx2d.beginPath();
-          ctx2d.roundRect(x, mid - half, barW, half, r);
-          ctx2d.fill();
-          ctx2d.beginPath();
-          ctx2d.roundRect(x, mid, barW, half, r);
-          ctx2d.fill();
-        } else {
-          ctx2d.fillRect(x, mid - half, barW, half);
-          ctx2d.fillRect(x, mid, barW, half);
-        }
-      }
-
-      recTime.setText(formatDuration(performance.now() - recordStartedAt));
-      rafId = window.requestAnimationFrame(drawWaveform);
-    };
-
-    const stopRecording = async () => {
-      if (!mediaRecorder || mediaRecorder.state === 'inactive') return;
-      // Freeze the live UI immediately so the waveform/duration stop the
-      // moment the user clicks stop — don't wait for onstop or network.
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-      if (realtimeTimer !== null) {
-        window.clearInterval(realtimeTimer);
-        realtimeTimer = null;
-      }
-      if (realtimeProcessor) {
-        try { realtimeProcessor.disconnect(); } catch { /* noop */ }
-        realtimeProcessor = null;
-      }
-      mediaRecorder.stop();
-      mediaRecorder.stream.getTracks().forEach(track => track.stop());
-      if (recordingTimeout !== null) {
-        window.clearTimeout(recordingTimeout);
-        recordingTimeout = null;
-      }
-    };
-
-    const sttConfigured = () => {
-      const s = this.plugin.settings;
-      return s.sttEnabled && s.sttEndpoint.trim().length > 0 && s.sttApiKey.trim().length > 0;
-    };
-
-    const wantRealtime = () => sttConfigured() && this.plugin.settings.sttRealtime;
-
-    // Append streamed text right after the streaming cursor, keeping the
-    // caret at the end so the next chunk lands next to it.
-    const appendStreamedText = (text: string) => {
-      // Clamp: the user may have deleted text while dictation was running.
-      const pos = Math.min(realtimeBaseCursor, this.input.getValue().length);
-      this.input.replaceRange(text, pos, pos);
-      realtimeBaseCursor = pos + text.length;
-    };
-
-    // Encode captured Float32 PCM frames into a standalone 16-bit PCM WAV
-    // blob — independently decodable, so every chunk transcribes on its own.
-    const encodeWav = (frames: Float32Array[], sampleRate: number): Blob => {
-      const total = frames.reduce((n, f) => n + f.length, 0);
-      if (total === 0) return new Blob([], { type: 'audio/wav' });
-      const buffer = new ArrayBuffer(44 + total * 2);
-      const view = new DataView(buffer);
-      const writeStr = (off: number, s: string) => {
-        for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
-      };
-      writeStr(0, 'RIFF');
-      view.setUint32(4, 36 + total * 2, true);
-      writeStr(8, 'WAVE');
-      writeStr(12, 'fmt ');
-      view.setUint32(16, 16, true);
-      view.setUint16(20, 1, true);          // PCM
-      view.setUint16(22, 1, true);          // mono
-      view.setUint32(24, sampleRate, true);
-      view.setUint32(28, sampleRate * 2, true);
-      view.setUint16(32, 2, true);
-      view.setUint16(34, 16, true);
-      writeStr(36, 'data');
-      view.setUint32(40, total * 2, true);
-      let off = 44;
-      for (const frame of frames) {
-        for (let i = 0; i < frame.length; i++) {
-          let s = Math.max(-1, Math.min(1, frame[i]));
-          view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-          off += 2;
-        }
-      }
-      return new Blob([buffer], { type: 'audio/wav' });
-    };
-
-    // RMS energy of a PCM frame → drives voice-activity detection.
-    const frameRms = (frame: Float32Array): number => {
-      let sum = 0;
-      for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
-      return Math.sqrt(sum / frame.length);
-    };
-
-    // Transcribe one VAD segment with the previous segment's trailing text as
-    // `prompt` context, then append the result. Serialized so segments are
-    // sent in order even if transcription outpaces real time.
-    const transcribeSegment = (frames: Float32Array[], sr: number) => {
-      pendingFlush = pendingFlush.then(async () => {
-        const wav = encodeWav(frames, sr);
-        if (wav.size < 4000) return; // too short → unstable transcript, skip
-        try {
-          // Feed the tail of the prior transcript as context so cross-segment
-          // homophones / word-boundary carryover resolve correctly.
-          const promptText = lastTranscript.slice(-64);
-          const t = (await this.transcribeAudio(wav, promptText)).trim();
-          if (t.length > 0) {
-            appendStreamedText(t);
-            lastTranscript = (lastTranscript + t).slice(-256);
-          }
-        } catch (err) {
-          // A failed segment shouldn't kill the live session — drop and continue,
-          // but surface the first failure so a bad endpoint/model/key isn't a
-          // silent dead end.
-          if (!sttErrorNotified) {
-            sttErrorNotified = true;
-            new Notice(
-              t('notice.sttFailed', {
-                msg: err instanceof Error ? err.message : String(err),
-              }),
-            );
-          }
-        }
-      });
-    };
-
-    // Flush whatever is currently accumulated in the segment buffer. Used both
-    // by the max-length force-cut and by the final flush on stop.
-    const flushCurrentSegment = () => {
-      if (!audioCtx) return;
-      if (segmentFrames.length === 0) return;
-      const sr = audioCtx.sampleRate;
-      const seg = segmentFrames;
-      segmentFrames = [];
-      vadSegmentSamples = 0;
-      vadSilenceSamples = 0;
-      if (seg.reduce((n, f) => n + f.length, 0) / sr < VAD_MIN_SEG_SAMPLES) return;
-      vadFirstSegment = false;
-      void transcribeSegment(seg, sr);
-    };
-
-    // Inspect an incoming PCM frame for voice activity; either accumulate it
-    // into the current segment or cut at a silence boundary and transcribe.
-    const ingestFrame = (frame: Float32Array) => {
-      if (!audioCtx) return;
-      const sr = audioCtx.sampleRate;
-      segmentFrames.push(new Float32Array(frame));
-      vadSegmentSamples += frame.length;
-
-      const silent = frameRms(frame) < VAD_ENERGY_RMS;
-      vadSilenceSamples = silent ? vadSilenceSamples + frame.length : 0;
-
-      // Cut after a pause (natural phrase boundary) — best accuracy per send.
-      if (vadSilenceSamples >= VAD_SILENCE_CUT_SAMPLES * sr
-          && vadSegmentSamples >= VAD_MIN_SEG_SAMPLES * sr) {
-        flushCurrentSegment();
-        return;
-      }
-      // First segment flushes early (before any pause) so the user sees the
-      // first words quickly instead of waiting for a silence boundary.
-      if (vadFirstSegment && vadSegmentSamples >= VAD_FIRST_FLUSH_SAMPLES * sr) {
-        flushCurrentSegment();
-        return;
-      }
-      // Force-cut overly long segments so latency stays bounded.
-      if (vadSegmentSamples >= VAD_MAX_SEG_SAMPLES * sr) {
-        flushCurrentSegment();
-      }
-    };
-
-    const insertAtCursor = (text: string) => {
-      const { from, to } = this.input.getSelection();
-      this.input.replaceRange(text + ' ', from, to);
-    };
-
-    const startRecording = async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        audioChunks = [];
-        const mime = pickRecordingMime();
-        mediaRecorder = mime
-          ? new MediaRecorder(stream, { mimeType: mime })
-          : new MediaRecorder(stream);
-        const outType = mime.startsWith('audio/mp4') ? 'audio/mp4' : 'audio/webm';
-
-        mediaRecorder.ondataavailable = (e) => {
-          if (e.data.size > 0) audioChunks.push(e.data);
-        };
-
-        mediaRecorder.onstop = async () => {
-          // Flush the tail segment and snapshot the in-flight chain BEFORE
-          // any await. We must insert the audio embed *after* every queued
-          // segment's `appendStreamedText` has run, otherwise a slow final
-          // segment would land AFTER the embed (re-ordering the text).
-          //
-          // We capture `pendingFlush` here and await it (no timeout race) so
-          // the chain fully drains. The waveform is torn down immediately so
-          // the UI doesn't appear stuck; only the final text append waits on
-          // the network. A genuinely-hung segment is rare; if it happens the
-          // user can reload the plugin and the text already on screen is kept.
-          if (realtimeActive && audioCtx) flushCurrentSegment();
-          const flushChain = pendingFlush;
-          teardownAnalyser();
-          const audioBlob = new Blob(audioChunks, { type: outType });
-          const wantSTT = sttConfigured();
-          // Keep the recBar visible with a breathing effect while we finish
-          // the final transcription. The stop button is hidden (recording
-          // already stopped) and the icon group + NOTE button stay hidden
-          // until the final text has landed (so the user sees the result
-          // appear together with the action buttons coming back).
-          recStatus.setText(t('capture.transcribing'));
-          recBar.addClass('is-transcribing');
-          recBar.show();
-          try {
-            const audioEmbed = await this.saveAudioToVault(audioBlob);
-            let text = '';
-            // In realtime mode, keep the streamed draft as-is (faster, no
-            // extra API call) and just append audio. In non-realtime mode,
-            // transcribe the full recording now.
-            if (!realtimeActive && wantSTT) {
-              try {
-                text = (await this.transcribeAudio(audioBlob)).trim();
-              } catch (err) {
-                new Notice(t('notice.sttFailed', { msg: err instanceof Error ? err.message : String(err) }));
-              }
-            }
-            // Drain any still-in-flight live segments before we touch the
-            // text again. This guarantees the embed lands at the end of the
-            // streamed text, never in the middle.
-            await flushChain;
-            if (realtimeActive) {
-              // Keep the live draft; append the audio embed after it.
-              appendStreamedText(` ${audioEmbed}`);
-            } else {
-              insertAtCursor(text.length > 0 ? `${text} ${audioEmbed}` : audioEmbed);
-            }
-          } catch (err) {
-            new Notice(t('notice.recSaveFailed', { msg: err instanceof Error ? err.message : String(err) }));
-          } finally {
-            // RecBar fades out and the action bar (icon group + NOTE button)
-            // comes back together — the user sees the result and the controls
-            // to act on it arrive in the same beat.
-            recBar.removeClass('is-transcribing');
-            recBar.removeClass('jp-bar-entering');
-            recBar.hide();
-            actions.removeClass('is-recording');
-          }
-        };
-
-        mediaRecorder.start();
-
-        // Decide live-streaming for this session.
-        realtimeActive = wantRealtime();
-
-        // Wire up the live waveform + duration. Do NOT connect analyser to
-        // destination — that would route mic back to speakers and cause feedback.
-        try {
-          const Ctor = window.AudioContext
-            || (window as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-          if (!Ctor) throw new Error('AudioContext unavailable');
-          audioCtx = new Ctor();
-          const source = audioCtx.createMediaStreamSource(stream);
-          analyser = audioCtx.createAnalyser();
-          analyser.fftSize = 1024;
-          source.connect(analyser);
-
-          // Realtime capture: tap the same source via a ScriptProcessor and
-          // segment by voice activity (silence boundaries) for transcription.
-          if (realtimeActive) {
-            realtimeRegionStart = this.input.getSelection().from;
-            realtimeBaseCursor = realtimeRegionStart;
-            lastTranscript = '';
-            segmentFrames = [];
-            vadSilenceSamples = 0;
-            vadSegmentSamples = 0;
-            vadFirstSegment = true;
-            const sp = audioCtx.createScriptProcessor(VAD_FRAME, 1, 1);
-            sp.onaudioprocess = (ev: AudioProcessingEvent) => {
-              ingestFrame(ev.inputBuffer.getChannelData(0));
-            };
-            source.connect(sp);
-            // ScriptProcessor must connect somewhere to fire; analyser suffices.
-            sp.connect(analyser);
-            realtimeProcessor = sp;
-          }
-
-          // Reveal the bar FIRST, then measure — reading clientWidth while
-          // display:none returns 0 and the canvas ends up 1px wide (invisible).
-          // The `jp-bar-entering` class triggers a one-shot fade+slide
-          // animation; we remove it after hide so the next show replays it.
-          recStatus.setText(realtimeActive ? t('capture.realtimeTranscribing') : t('capture.recording'));
-          recBar.show();
-          recBar.addClass('jp-bar-entering');
-          const dpr = window.devicePixelRatio || 1;
-          recCanvas.width = Math.max(1, recCanvas.clientWidth) * dpr;
-          recCanvas.height = Math.max(1, recCanvas.clientHeight) * dpr;
-          recordStartedAt = performance.now();
-          rafId = window.requestAnimationFrame(drawWaveform);
-        } catch {
-          // Analyser/realtime are optional — recording still works without them.
-        }
-
-        // Switch the mic icon to a stop square first so the user gets
-        // immediate click feedback, then add the is-recording class so the
-        // colour change is animated (not a flash). Trigger the focus-
-        // recording mode (icon group + submit collapse) at the same time
-        // as the recBar reveal so the two animations overlap and feel like
-        // a single transition rather than a sequence.
-        setIcon(micBtn, 'square');
-        micBtn.addClass('is-recording');
-        actions.addClass('is-recording');
-
-        recordingTimeout = window.setTimeout(() => {
-          void stopRecording();
-          new Notice(t('notice.recAutoStopped'));
-        }, 5 * 60 * 1000);
-      } catch (err) {
-        new Notice(t('notice.micFailed', { msg: err instanceof Error ? err.message : String(err) }));
-      }
-    };
-
-    // Expose to beginRecording() so the URL handler can trigger recording.
-    this.startRecordingFn = startRecording;
-
-    const actions = this.inputCardEl.createDiv({ cls: 'jp-capture-actions' });
-
-    const buttonRow = actions.createDiv({ cls: 'jp-capture-button-row' });
-    this.tagBtn = buttonRow.createEl('button', {
-      cls: 'jp-capture-tag-btn',
-      attr: { 'aria-label': t('capture.insertTag') },
-    });
-    setIcon(this.tagBtn, 'tag');
-    this.tagBtn.addEventListener('click', evt => {
-      evt.stopPropagation();
-      this.toggleTagPicker();
-    });
-
-    // Random-quote button — pulls one highlight from WeRead and inserts it
-    // into the textarea (the "golden sentence" shortcut). Ctrl/Cmd+click (or
-    // right-click) draws another line from the same book.
-    this.quoteBtn = buttonRow.createEl('button', {
-      cls: 'jp-capture-quote-btn',
-      attr: {
-        'aria-label': t('capture.randomQuote'),
-        title: this.plugin.settings.quoteSameBookReroll
-          ? t('capture.randomQuoteHint')
-          : t('capture.randomQuote'),
-      },
-    });
-    setIcon(this.quoteBtn, 'book-open');
-    this.refreshQuoteButton();
-    this.quoteBtn.addEventListener('click', (evt) => {
-      evt.stopPropagation();
-      const sameBook = this.plugin.settings.quoteSameBookReroll
-        && (evt.ctrlKey || evt.metaKey);
-      void this.insertRandomQuote(sameBook);
-    });
-    // macOS turns Ctrl+click into a context menu and never fires `click`, so
-    // the same gesture has to come through here. The button has no context menu
-    // of its own, so hijacking it costs nothing.
-    this.quoteBtn.addEventListener('contextmenu', (evt) => {
-      if (!this.plugin.settings.quoteSameBookReroll) return;
-      evt.preventDefault();
-      evt.stopPropagation();
-      void this.insertRandomQuote(true);
-    });
-
-    // Image button — opens the hidden file picker. The selected file is
-    // handled by github-image-uploader when it's installed: it registers a
-    // capture-phase `change` listener on document that runs BEFORE this
-    // input's own target-phase listener and calls stopImmediatePropagation,
-    // so its upload/local-save modal takes over. When the uploader is NOT
-    // installed, our own listener below fires instead and saves the image to
-    // the vault — the button works for everyone.
-    const imageBtn = buttonRow.createEl('button', {
-      cls: 'jp-capture-image-btn',
-      attr: { 'aria-label': t('capture.uploadImage') },
-    });
-    setIcon(imageBtn, 'image');
-    imageBtn.addEventListener('click', () => {
-      // Point workspace.activeEditor at the capture box so an uploader that
-      // inserts via the editor API writes here, not into the open note.
-      this.input.markActive();
-      imageFileInput.click();
-    });
-
-    // Hidden file input for image upload — triggers the file picker only.
-    const imageFileInput = this.inputCardEl.createEl('input', {
-      cls: 'jp-capture-image-input',
-      attr: {
-        type: 'file',
-        accept: 'image/*',
-      },
-    });
-    imageFileInput.hide();
-    // Fallback handler when github-image-uploader isn't installed (see above).
-    imageFileInput.addEventListener('change', runAsync(async () => {
-      const files = imageFileInput.files;
-      if (!files || files.length === 0) return;
-      const file = files[0];
-      imageFileInput.value = '';
-      if (!file.type.startsWith('image/')) return;
-      try {
-        const saved = await this.saveImageLocallyForPending(file);
-        if (saved) new Notice(t('notice.imageSavedLocal'));
-      } catch (err) {
-        new Notice(t('notice.imageFailed', { msg: err instanceof Error ? err.message : String(err) }));
-      }
-    }));
-
-    // Microphone button
-    const micBtn = buttonRow.createEl('button', {
-      cls: 'jp-capture-mic-btn',
-      attr: { 'aria-label': t('capture.record') },
-    });
-    setIcon(micBtn, 'mic');
-
-    // Shared stop path: stop recording + restore the idle UI (icon group,
-    // submit button) with a smooth transition. The actual text insert /
-    // transcription runs async in onstop, independent of this UI restore.
-    //
-    // We deliberately keep `actions.is-recording` set here so the icon group
-    // and NOTE button stay hidden until the final text has been written. The
-    // recBar is switched to its "transcribing" state by onstop, and only
-    // removed from .is-recording once the last segment has landed.
-    const doStop = async () => {
-      await stopRecording();
-      micBtn.removeClass('is-recording');
-      setIcon(micBtn, 'mic');
-    };
-
-    micBtn.addEventListener('click', runAsync(async () => {
-      if (!mediaRecorder || mediaRecorder.state === 'inactive') {
-        await startRecording();
-      } else {
-        await doStop();
-      }
-    }));
-
-    // Stop button centered under the waveform.
-    recStopBtn.addEventListener('click', () => void doStop());
-
-    // Task button
-    this.taskBtn = buttonRow.createEl('button', {
-      cls: 'jp-capture-task-btn',
-      attr: { 'aria-label': t('capture.toggleTask') },
-    });
-    this.setTaskMode(this.isTaskMode);
-    this.taskBtn.addEventListener('click', () => {
-      this.setTaskMode(!this.isTaskMode);
-    });
-
-    this.submitBtn = actions.createEl('button', {
-      cls: 'jp-capture-submit',
-    });
-    const submitIcon = this.submitBtn.createSpan({ attr: { 'aria-hidden': 'true' } });
-    setIcon(submitIcon, 'send');
-    this.submitLabel = this.submitBtn.createSpan({ text: 'NOTE' });
-    this.submitBtn.addEventListener('click', () => {
-      void this.handleSubmit();
-    });
-
-    this.refreshSubmitState();
-  }
-
-  /** Keep the task-mode value and its button presentation in sync. */
-  private setTaskMode(enabled: boolean): void {
-    this.isTaskMode = enabled;
-    this.taskBtn.toggleClass('is-active', enabled);
-    setIcon(this.taskBtn, enabled ? 'square-check' : 'list');
-  }
-
-  // ── Random quote ("金句") ────────────────────────────────────────────────
-
-  /**
-   * Pull one random WeRead highlight and drop it into the input.
-   *
-   * Repeat clicks *replace* the previously inserted quote, so the button reads
-   * as "roll again". As soon as the user edits the textarea, quotes are
-   * inserted at the caret instead and their own text is never overwritten.
-   *
-   * @param sameBook draw another line from the book of the previous pick
-   *                 (Ctrl/Cmd+click). Falls back to a normal pick when there is
-   *                 no previous book, e.g. on the very first click.
-   */
-  private async insertRandomQuote(sameBook = false): Promise<void> {
-    if (this.quoteBusy) return;
-
-    const settings = this.plugin.settings;
-    if (settings.wereadApiKey.trim().length === 0) {
-      new Notice(t('quote.noApiKey'));
-      return;
-    }
-
-    const pluginDir = this.plugin.manifest.dir;
-    if (!pluginDir) {
-      new Notice(t('quote.failed', { msg: t('quote.noPluginDir') }));
-      return;
-    }
-
-    // Collapse the macOS Ctrl+click double gesture (contextmenu + click).
-    if (sameBook) {
-      const now = Date.now();
-      if (now - this.lastSameBookTrigger < 300) return;
-      this.lastSameBookTrigger = now;
-    }
-
-    const bookId = sameBook && this.lastQuoteBookId ? this.lastQuoteBookId : undefined;
-    const wantSameBook = bookId !== undefined;
-
-    // Keep the tooltip honest when the setting was toggled after the view opened.
-    this.quoteBtn.setAttr('title', settings.quoteSameBookReroll
-      ? t('capture.randomQuoteHint')
-      : t('capture.randomQuote'));
-
-    this.quoteBusy = true;
-    this.quoteBtn.addClass('is-loading');
-    try {
-      const quote = await pickRandomQuote(
-        this.app,
-        pluginDir,
-        settings,
-        this.recentQuoteKeys,
-        { bookId },
-      );
-      if (!quote) {
-        new Notice(t(wantSameBook ? 'quote.sameBookEmpty' : 'quote.none'));
-        return;
-      }
-      this.lastQuoteBookId = quote.bookId;
-      this.recentQuoteKeys.push(quote.key);
-      if (this.recentQuoteKeys.length > 30) this.recentQuoteKeys.shift();
-      this.applyQuoteTag(settings);
-      this.insertQuoteText(formatQuoteInsertion(this.app, quote, settings));
-    } catch (err) {
-      console.error('[Journal Partner] random quote failed', err);
-      new Notice(t('quote.failed', { msg: err instanceof Error ? err.message : String(err) }));
-    } finally {
-      this.quoteBusy = false;
-      this.quoteBtn.removeClass('is-loading');
-    }
-  }
-
-  /**
-   * Select the tag configured for reviewed quotes (`quoteTag`, e.g.
-   * `#log/reading`) so the entry lands tagged without typing it. The chip row
-   * above the textarea shows it, and `handleSubmit` prepends it like any other
-   * selected tag.
-   *
-   * This **replaces** the current selection — a reviewed quote is a reading
-   * entry, so the tags seeded from `defaultTags` (e.g. the daily
-   * `#log/thinking`) are dropped rather than stacked on top.
-   */
-  private applyQuoteTag(settings: JournalPartnerSettings): void {
-    const tag = normalizeTag(settings.quoteTag ?? '');
-    if (tag.length === 0) return;
-    if (this.selectedTags.length === 1 && this.selectedTags[0] === tag) return;
-    this.selectedTags = [tag];
-    this.refreshTagChips();
-  }
-
-  /**
-   * Replace the last inserted quote when it is still untouched, otherwise
-   * insert at the caret. Writes through the input adapter report
-   * `userEdit=false`, so they don't trigger the "user edited" reset.
-   */
-  private insertQuoteText(text: string): void {
-    const value = this.input.getValue();
-    const previous = this.lastQuoteRange;
-    const untouched =
-      previous !== null && value.slice(previous.from, previous.to) === previous.text;
-
-    if (untouched && previous) {
-      this.input.replaceRange(text, previous.from, previous.to);
-      this.lastQuoteRange = { from: previous.from, to: previous.from + text.length, text };
-    } else {
-      const { from, to } = this.input.getSelection();
-      this.input.replaceRange(text, from, to);
-      this.lastQuoteRange = { from, to: from + text.length, text };
-    }
-
-    this.input.focus();
-  }
-
   // ── Habits ──────────────────────────────────────────────────────────────
 
   /** Create the pinned habit module (contents are painted by renderHabitBar). */
@@ -2334,12 +1443,6 @@ export class JournalCaptureView extends ItemView {
       this.habitRefreshTimer = null;
       void this.renderHabitBar();
     }, 150);
-  }
-
-  /** Show the quote button only when the feature is enabled in settings. */
-  public refreshQuoteButton(): void {
-    // A class, not .toggle(): the button's display is set with !important.
-    this.quoteBtn?.toggleClass('jp-hidden', !this.plugin.settings.quoteEnabled);
   }
 
   /** Apply TODO settings without rebuilding the input or losing its draft. */
@@ -2445,442 +1548,6 @@ export class JournalCaptureView extends ItemView {
       console.error('[Journal Partner] habit frontmatter write failed', err);
       new Notice(t('habit.frontmatterFailed', { field }));
     }
-  }
-
-  /**
-   * Resolve the full vault path to save an attachment at.
-   *
-   * - No configured folder → defer entirely to Obsidian's
-   *   `getAvailablePathForAttachment`: it reads the real "Files & links →
-   *   Default location for new attachments" setting (`attachmentFolderPath`,
-   *   NOT the new-file setting), honours the `.` (same folder as note) and
-   *   `/` (vault root) special values, creates the parent dir, and de-dupes.
-   * - Configured folder (or `/` for vault root) → de-dupe the base name
-   *   against THAT folder and ensure it exists. `getAvailablePathForAttachment`
-   *   can't be reused here: it de-dupes against the *attachment*-setting
-   *   folder, so when the two differ the suffix would be wrong — it would
-   *   skip a name that collides in our folder, or append one needlessly.
-   *
-   * Note: `FileManager.getNewFileParent` reads the *new-note* location
-   * (`newFileLocation` / `newFileFolderPath`), a different setting from the
-   * attachment folder — using it here was a bug that landed files in the
-   * new-note folder instead of the attachment folder.
-   */
-  private async resolveAttachmentPath(configuredFolder: string, baseName: string): Promise<string> {
-    const configured = configuredFolder.trim();
-    if (configured.length === 0) {
-      const todayNote = getDailyNote(moment(), getAllDailyNotes());
-      const sourcePath = todayNote?.path ?? '';
-      return this.app.fileManager.getAvailablePathForAttachment(baseName, sourcePath);
-    }
-    // User-configured folder (`/` → vault root). De-dupe against it directly.
-    const folder = configured === '/' ? '' : configured;
-    const prefix = folder ? `${folder}/` : '';
-    let candidate = `${prefix}${baseName}`;
-    if (this.app.vault.getAbstractFileByPath(candidate)) {
-      const dot = baseName.lastIndexOf('.');
-      const stem = dot === -1 ? baseName : baseName.slice(0, dot);
-      const ext = dot === -1 ? '' : baseName.slice(dot);
-      let n = 1;
-      candidate = `${prefix}${stem} ${n}${ext}`;
-      while (this.app.vault.getAbstractFileByPath(candidate)) {
-        n++;
-        candidate = `${prefix}${stem} ${n}${ext}`;
-      }
-    }
-    await this.ensureAttachmentFolder(folder);
-    return candidate;
-  }
-
-  /**
-   * Create `folder` and any missing parents. `vault.createFolder` only
-   * creates a single level, so a nested configured path like `Assets/Audio`
-   * would fail if `Assets` doesn't exist yet. No-op for empty (vault root).
-   */
-  private async ensureAttachmentFolder(folder: string): Promise<void> {
-    if (!folder) return;
-    let current = '';
-    for (const part of folder.split('/').filter(Boolean)) {
-      current = current ? `${current}/${part}` : part;
-      if (!this.app.vault.getAbstractFileByPath(current)) {
-        await this.app.vault.createFolder(current);
-      }
-    }
-  }
-
-  private async saveAudioToVault(blob: Blob): Promise<string> {
-    const ext = blob.type === 'audio/mp4' ? 'm4a' : 'webm';
-    const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const baseName = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.${ext}`;
-    const filePath = await this.resolveAttachmentPath(this.plugin.settings.recordingFolder, baseName);
-    const buffer = await blob.arrayBuffer();
-    const file = await this.app.vault.createBinary(filePath, buffer);
-    return `![[${file.path}]]`;
-  }
-
-  // ── Pending-image helpers ────────────────────────────────────────────────
-
-  /**
-   * Re-render the pending-image strip from `pendingImages`. Each image gets a
-   * small thumbnail, a local/remote badge, and a remove button. Hidden when
-   * there are no pending images.
-   */
-  private refreshPendingImages(): void {
-    this.pendingImagesRowEl.empty();
-    if (this.pendingImages.length === 0) {
-      this.pendingImagesRowEl.hide();
-      return;
-    }
-    this.pendingImagesRowEl.show();
-
-    this.pendingImages.forEach((img, index) => {
-      const thumb = this.pendingImagesRowEl.createDiv({ cls: 'jp-pending-image' });
-
-      // Local vault files need getResourcePath to produce a displayable src.
-      // Unsaved picked files use their objectURL preview.
-      let src = img.url;
-      if (img.previewUrl) {
-        src = img.previewUrl;
-      } else if (!img.isRemote && img.vaultPath) {
-        const file = this.app.vault.getAbstractFileByPath(img.vaultPath);
-        if (file instanceof TFile) src = this.app.vault.getResourcePath(file);
-      }
-      thumb.createEl('img', { cls: 'jp-pending-image-thumb', attr: { src, alt: '' } });
-
-      const remove = thumb.createEl('button', {
-        cls: 'jp-pending-image-remove',
-        attr: { 'aria-label': t('capture.removeImage') },
-      });
-      setIcon(remove, 'x');
-      remove.addEventListener('click', (evt) => {
-        evt.stopPropagation();
-        this.pendingImages.splice(index, 1);
-        // Revoke the object URL for unsaved local files.
-        if (img.previewUrl) URL.revokeObjectURL(img.previewUrl);
-        // Forget the dedupe key so the same link can be pasted again later.
-        const key = img.file
-          ? `l:${img.file.name}:${img.file.size}`
-          : img.isRemote ? `r:${img.url}` : `l:${img.vaultPath ?? img.url}`;
-        this.knownImageUrls.delete(key);
-        this.refreshPendingImages();
-        this.refreshSubmitState();
-        // Images newly saved to the vault this session are removed from the
-        // vault too (into Obsidian's trash) — removing the thumbnail should
-        // not leave an orphan file behind.
-        if (img.deleteOnRemove && img.vaultPath) {
-          const af = this.app.vault.getAbstractFileByPath(img.vaultPath);
-          if (af instanceof TFile) {
-            void this.app.fileManager.trashFile(af).catch(err => {
-              console.error('[Journal Partner] trash image failed', img.vaultPath, err);
-            });
-          }
-        }
-      });
-
-      const badge = thumb.createDiv({
-        cls: 'jp-pending-image-badge' + (img.isRemote ? ' is-remote' : ' is-local'),
-      });
-      badge.setText(img.isRemote ? t('common.remote') : t('common.local'));
-    });
-  }
-
-  /**
-   * Fallback used when github-image-uploader isn't installed: register the
-   * picked image with the pending strip WITHOUT writing to the vault yet.
-   * The File is held on the pending entry and saved to the vault only at
-   * submit time (see handleSubmit). Returns false if already pending (dedupe).
-   */
-  private async saveImageLocallyForPending(file: File): Promise<boolean> {
-    const key = `l:${file.name}:${file.size}`;
-    if (this.knownImageUrls.has(key)) return false;
-    this.knownImageUrls.add(key);
-    const previewUrl = URL.createObjectURL(file);
-    this.pendingImages.push({
-      markdown: '', // filled in at submit once the vault path is known
-      url: previewUrl,
-      previewUrl,
-      isRemote: false,
-      file,
-    });
-    this.refreshPendingImages();
-    this.refreshSubmitState();
-    return true;
-  }
-
-  /**
-   * Write a deferred local image (picked but not yet saved) to the vault at
-   * submit time. Returns the final markdown link, or null on failure (the
-   * caller skips the image rather than aborting the whole entry).
-   */
-  private async savePendingFileToVault(img: PendingImage): Promise<string | null> {
-    if (!img.file) return null;
-    const ext = img.file.type === 'image/png' ? 'png'
-      : img.file.type === 'image/gif' ? 'gif'
-      : img.file.type === 'image/webp' ? 'webp'
-      : img.file.type === 'image/jpeg' ? 'jpg' : 'png';
-    const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const baseName = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.${ext}`;
-    try {
-      const filePath = await this.resolveAttachmentPath(this.plugin.settings.imageFolder, baseName);
-      const buffer = await img.file.arrayBuffer();
-      const vaultFile = await this.app.vault.createBinary(filePath, buffer);
-      img.vaultPath = vaultFile.path;
-      img.url = vaultFile.path;
-      // Use a wiki embed rather than `![](vault-relative-path)`: markdown image
-      // links resolve relative to the *note's* folder, so a vault-root path
-      // breaks whenever the attachment folder differs from the daily-note
-      // folder (spaces/Chinese in the path make it worse). Wiki embeds resolve
-      // against the vault root and are what `saveAudioToVault` already uses.
-      img.markdown = `![[${vaultFile.path}]]`;
-      // Free the object URL — the thumbnail now renders via getResourcePath.
-      if (img.previewUrl) {
-        URL.revokeObjectURL(img.previewUrl);
-        img.previewUrl = undefined;
-      }
-      return img.markdown;
-    } catch (err) {
-      console.error('[Journal Partner] save pending image failed', err);
-      new Notice(t('notice.imageFailed', { msg: err instanceof Error ? err.message : String(err) }));
-      return null;
-    }
-  }
-
-  /**
-   * Pull image links out of the textarea and into the pending strip.
-   *
-   * github-image-uploader writes `![alt](url)` into our textarea (via
-   * textarea.value + a bubbling `input` event) — we detect it here and move
-   * it out of the text, keeping the input box clean. We also recognise:
-   *   - `![[path.png]]` wikilink embeds of image files (local thumbnails)
-   *   - bare `https://…` URLs ending in an image extension (remote)
-   * Anything else (audio embeds, plain notes, non-image URLs) is left alone.
-   *
-   * Decoupling note: this never uploads or saves anything itself — it only
-   * reads what's in the textarea. Two plugins stay independent.
-   */
-  private extractImageLinksFromText(): void {
-    const value = this.input.getValue();
-    if (value.length === 0) return;
-
-    const imageExt = '(?:png|jpe?g|gif|webp|svg|avif|bmp|ico)';
-    // `![alt](url)` — any URL: http(s) = remote, otherwise local vault path.
-    const reMd = new RegExp('!\\[([^\\]]*)\\]\\(([^)\\s]+)\\)', 'g');
-    // `![[path]]` wikilink — only extracted when the target has an image extension.
-    const reWiki = new RegExp('!\\[\\[([^\\]|#]+?)(?:\\|.*?)?\\]\\]', 'g');
-    // Bare http(s) URL ending in an image extension. The URL body excludes
-    // `?`/`#` so the required `.<ext>` stays anchored to the filename, then an
-    // optional `?query`/`#fragment` may follow (e.g. `…p.jpg?w=100&h=200`).
-    const reBare = new RegExp(`(?<![\\w./-])(https?:\\/\\/[^\\s<>"')\\]?#]+)(?:\\.${imageExt})(?:[?#][^\\s<>"')\\]]*)?(?![\\w-])`, 'g');
-
-    interface Found {
-      start: number;
-      end: number;
-      token: string;
-      kind: 'md' | 'wiki' | 'bare';
-    }
-
-    const found: Found[] = [];
-
-    const scan = (re: RegExp, kind: Found['kind']): void => {
-      re.lastIndex = 0;
-      let m: RegExpExecArray | null;
-      while ((m = re.exec(value)) !== null) {
-        found.push({ start: m.index, end: m.index + m[0].length, token: m[0], kind });
-      }
-    };
-
-    // Scan all three forms on the ORIGINAL value (positions stay valid).
-    scan(reMd, 'md');
-    scan(reWiki, 'wiki');
-    scan(reBare, 'bare');
-
-    // A bare-URL match can sit inside a markdown-image match (`![x](https://…)`).
-    // Keep the enclosing markdown/wikilink match, drop the nested bare one.
-    const bareOnly = found.filter(f => f.kind === 'bare');
-    const nestedIn = (f: Found): boolean =>
-      found.some(o => o.kind !== 'bare' && o.start <= f.start && f.end <= o.end);
-    const keepBare = bareOnly.filter(f => !nestedIn(f));
-
-    const spans = found.filter(f => f.kind !== 'bare').concat(keepBare);
-    if (spans.length === 0) return;
-
-    // Rebuild the text minus every span, then register each image. Spans are
-    // sorted by start; because they never overlap after the bare-nesting
-    // filter, removing them left-to-right keeps positions consistent.
-    spans.sort((a, b) => a.start - b.start);
-    let cleaned = '';
-    let cursor = 0;
-    for (const span of spans) {
-      cleaned += value.slice(cursor, span.start);
-      // Wikilinks only when the target is an image file (audio embeds stay).
-      const keep = span.kind === 'wiki' && !this.isImageExt(span.token);
-      if (keep) {
-        cleaned += span.token; // non-image embeds (e.g. audio) stay in the text
-      } else {
-        this.addDetectedImage(span.token, span.kind);
-      }
-      cursor = span.end;
-    }
-    cleaned += value.slice(cursor);
-
-    // Rewrite the text and push the cursor to the end. The adapter reports
-    // this as a non-user edit, so onInputChanged won't re-enter this method.
-    this.input.setValue(cleaned);
-    this.refreshPendingImages();
-  }
-
-  /**
-   * Register a detected image token with the pending strip. `kind` tells us
-   * how to resolve it:
-   *   - 'md'   : markdown image — http(s) URL = remote, anything else = local vault path
-   *   - 'wiki' : wikilink embed — always a local vault file path
-   *   - 'bare' : bare image URL — always remote
-   * Dedupes by the resolved key (`r:<url>` / `l:<path>`), so pasting the same
-   * link twice yields a single thumbnail and both text occurrences are removed.
-   */
-  private addDetectedImage(token: string, kind: 'md' | 'wiki' | 'bare'): void {
-    let markdown: string;
-    let url: string;
-    let vaultPath: string | undefined;
-    let isRemote: boolean;
-
-    if (kind === 'md') {
-      const inner = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(token);
-      const target = inner ? inner[2] : '';
-      if (target.startsWith('http://') || target.startsWith('https://')) {
-        markdown = token;
-        url = target;
-        isRemote = true;
-      } else {
-        // Local vault path — validate it exists before showing a thumbnail.
-        const file = this.app.vault.getAbstractFileByPath(decodeURIComponent(target));
-        if (!(file instanceof TFile)) return;
-        markdown = token;
-        url = target;
-        vaultPath = file.path;
-        isRemote = false;
-      }
-    } else if (kind === 'wiki') {
-      const inner = /^!\[\[([^\]|#]+?)(?:\|.*?)?\]\]$/.exec(token);
-      const target = inner ? inner[1] : '';
-      const file = this.app.vault.getAbstractFileByPath(decodeURIComponent(target));
-      if (!(file instanceof TFile)) return;
-      markdown = token;
-      url = target;
-      vaultPath = file.path;
-      isRemote = false;
-    } else {
-      // Bare URL — always remote.
-      markdown = `![image](${token})`;
-      url = token;
-      isRemote = true;
-    }
-
-    // Locally-saved images carry a generated filename (timestamped, from
-    // github-image-uploader's generateImageFilename). Treat those as
-    // "newly saved this session" so removing the thumbnail also removes the
-    // vault file. Pre-existing images keep their file.
-    const deleteOnRemove = !isRemote && vaultPath !== undefined && this.isGeneratedImageName(vaultPath);
-
-    const key = isRemote ? `r:${url}` : `l:${vaultPath ?? url}`;
-    if (this.knownImageUrls.has(key)) return;
-    this.knownImageUrls.add(key);
-    this.pendingImages.push({ markdown, url, isRemote, vaultPath, deleteOnRemove });
-  }
-
-  /** Matches github-image-uploader's generated filename (timestamp + random). */
-  private isGeneratedImageName(path: string): boolean {
-    const name = path.split('/').pop() ?? '';
-    return /^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_[a-z0-9]{5}\.(?:png|jpe?g|gif|webp|svg|bmp)$/i.test(name);
-  }
-
-  /** True when a `![[…]]` token targets an image file (vs audio/other embeds). */
-  private isImageExt(token: string): boolean {
-    const inner = /^!\[\[([^\]|#]+?)(?:\|.*?)?\]\]$/.exec(token);
-    const path = inner ? inner[1] : '';
-    const extMatch = /\.[A-Za-z0-9]+$/.exec(path);
-    const ext = extMatch ? extMatch[0].slice(1).toLowerCase() : '';
-    return /^(?:png|jpe?g|gif|webp|svg|avif|bmp|ico)$/.test(ext);
-  }
-
-  /**
-   * Transcribe an audio blob via an OpenAI-compatible /audio/transcriptions
-   * endpoint. Builds the multipart/form-data body by hand because Obsidian's
-   * `requestUrl` has no multipart helper. Returns the plain-text transcript.
-   */
-  private async transcribeAudio(blob: Blob, prompt = ''): Promise<string> {
-    const s = this.plugin.settings;
-    if (!s.sttEnabled) return '';
-    const endpoint = s.sttEndpoint.trim();
-    const apiKey = s.sttApiKey.trim();
-    if (endpoint.length === 0 || apiKey.length === 0) return '';
-
-    const boundary = '----JPBoundary' + Math.floor(Math.random() * 1e9).toString(16);
-    const enc = new TextEncoder();
-    const parts: Uint8Array[] = [];
-
-    const field = (name: string, value: string) => {
-      parts.push(
-        enc.encode(
-          `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`,
-        ),
-      );
-    };
-    field('model', s.sttModel.trim() || 'whisper-1');
-    field('response_format', 'json');
-    const lang = s.sttLanguage.trim();
-    if (lang.length > 0) field('language', lang);
-    // Prior-segment context — improves cross-boundary word accuracy. Whisper
-    // and SenseVoice both honour the `prompt` field as a style/context hint.
-    const promptText = prompt.trim();
-    if (promptText.length > 0) field('prompt', promptText);
-
-    const fileBytes = new Uint8Array(await blob.arrayBuffer());
-    // Derive filename from the blob's mime so the endpoint sees a sensible ext.
-    const ext = blob.type.includes('mp4') ? 'm4a'
-      : blob.type.includes('wav') ? 'wav' : 'webm';
-    parts.push(
-      enc.encode(
-        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="audio.${ext}"\r\nContent-Type: ${blob.type || 'audio/webm'}\r\n\r\n`,
-      ),
-    );
-    parts.push(fileBytes);
-    parts.push(enc.encode(`\r\n--${boundary}--\r\n`));
-
-    const total = parts.reduce((sum, p) => sum + p.length, 0);
-    const body = new Uint8Array(total);
-    let offset = 0;
-    for (const p of parts) {
-      body.set(p, offset);
-      offset += p.length;
-    }
-
-    const resp = await requestUrl({
-      url: endpoint,
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': `multipart/form-data; boundary=${boundary}`,
-      },
-      body: body.buffer,
-    });
-    const payload = resp.json as
-      | { text?: unknown; error?: { message?: unknown } | string }
-      | undefined;
-    if (typeof payload?.text === 'string') return payload.text;
-    // Some OpenAI-compatible providers return `{ error: … }` with a 200, or a
-    // shape we don't understand. Throw with the provider's message so callers
-    // can show it instead of silently producing an empty transcript.
-    const errField = payload?.error;
-    const errMessage =
-      typeof errField === 'string'
-        ? errField
-        : errField && typeof errField === 'object' && typeof errField.message === 'string'
-          ? errField.message
-          : 'Transcription response has no "text" field';
-    throw new Error(errMessage);
   }
 
   private buildTimeline(root: HTMLElement) {
@@ -3381,205 +2048,6 @@ export class JournalCaptureView extends ItemView {
 
 
   // ── Behaviour ───────────────────────────────────────────────────────────
-
-  private refreshSubmitState() {
-    // A pending image alone makes the entry submittable (image-only entry).
-    const hasContent =
-      this.input.getValue().trim().length > 0 || this.pendingImages.length > 0;
-    this.submitBtn.toggleClass('jp-capture-submit--disabled', !hasContent);
-    this.submitBtn.disabled = !hasContent;
-  }
-
-  // ── Quick-tag picker ────────────────────────────────────────────────────
-
-  /** Re-render the preset-tag items inside the picker from settings. */
-  private buildTagPickerItems() {
-    this.tagPickerEl.empty();
-
-    // Header row: title + a close button that collapses the picker. The picker
-    // is a small popover; users expect an explicit way to dismiss it besides
-    // clicking elsewhere.
-    const header = this.tagPickerEl.createDiv({ cls: 'jp-tag-picker-header' });
-    header.createSpan({ cls: 'jp-tag-picker-title', text: t('capture.tagPickerTitle') });
-    const closeBtn = header.createEl('button', {
-      cls: 'jp-tag-picker-close',
-      attr: { 'aria-label': t('capture.tagPickerClose') },
-    });
-    setIcon(closeBtn, 'x');
-    closeBtn.addEventListener('click', (evt) => {
-      evt.stopPropagation();
-      this.toggleTagPicker();
-    });
-
-    // Skip empty entries — a tag the user typed then cleared shouldn't show
-    // as a blank row in the picker.
-    const tags = (this.plugin.settings.presetTags ?? []).filter(t => t.trim().length > 0);
-    if (tags.length === 0) {
-      this.tagPickerEl.createDiv({
-        cls: 'jp-tag-picker-empty',
-        text: t('capture.noPresetTags'),
-      });
-      return;
-    }
-    for (const rawTag of tags) {
-      // Same normalisation as togglePresetTag, so the selected highlight
-      // matches even when the setting value omits the leading #.
-      const tag = rawTag.startsWith('#') ? rawTag : `#${rawTag}`;
-      const item = this.tagPickerEl.createDiv({
-        cls: 'jp-tag-picker-item' + (this.selectedTags.includes(tag) ? ' is-selected' : ''),
-      });
-      const icon = item.createSpan({ cls: 'jp-tag-picker-item-icon' });
-      setIcon(icon, 'tag');
-      const text = item.createSpan({ cls: 'jp-tag-picker-item-text' });
-      text.setText(tag);
-      item.addEventListener('click', () => {
-        this.togglePresetTag(tag);
-      });
-    }
-  }
-
-  /** Toggle the picker's visibility; re-syncs items in case settings changed. */
-  private toggleTagPicker() {
-    this.tagPickerActive = !this.tagPickerActive;
-    if (this.tagPickerActive) {
-      // Rebuild so newly-added settings tags appear without reloading.
-      this.buildTagPickerItems();
-      this.tagPickerEl.show();
-      this.tagBtn.addClass('is-active');
-    } else {
-      this.tagPickerEl.hide();
-      this.tagBtn.removeClass('is-active');
-    }
-  }
-
-  /**
-   * Toggle a preset tag in/out of the selected set. Selected tags are shown
-   * as chips above the textarea (not in the text itself) and are prepended to
-   * the entry's text only at submit time — so the tag isn't editable while
-   * composing, and the textarea stays clean.
-   */
-  private togglePresetTag(rawTag: string) {
-    // Normalise to a valid hashtag token for stable identity.
-    const tag = rawTag.startsWith('#') ? rawTag : `#${rawTag}`;
-    const idx = this.selectedTags.indexOf(tag);
-    if (idx >= 0) {
-      this.selectedTags.splice(idx, 1);
-    } else {
-      this.selectedTags.push(tag);
-    }
-    this.refreshTagChips();
-    this.buildTagPickerItems();
-  }
-
-  /** Re-render the chips row above the textarea from `selectedTags`. */
-  private refreshTagChips() {
-    this.tagChipsRowEl.empty();
-    for (const tag of this.selectedTags) {
-      const chip = this.tagChipsRowEl.createDiv({ cls: 'jp-tag-chip' });
-      chip.createSpan({ cls: 'jp-tag-chip-text', text: tag });
-      // Remove button — clicking it deselects the tag.
-      const remove = chip.createEl('button', {
-        cls: 'jp-tag-chip-remove',
-        attr: { 'aria-label': t('capture.removeTag', { tag }) },
-      });
-      setIcon(remove, 'x');
-      remove.addEventListener('click', (evt) => {
-        evt.stopPropagation();
-        this.togglePresetTag(tag);
-      });
-    }
-  }
-
-  /**
-   * Reset the tag selection to the configured defaults (called after a
-   * successful submit). If `settings.defaultTags` is set, those tags come
-   * back automatically so the user doesn't re-select them every entry;
-   * otherwise the selection clears to nothing.
-   */
-  public resetSelectedTags() {
-    const defaults = (this.plugin.settings.defaultTags ?? []).filter(t => t.trim().length > 0);
-    this.selectedTags = defaults.map(t => (t.startsWith('#') ? t : `#${t}`));
-    this.refreshTagChips();
-  }
-
-  /**
-   * Confirm-then-clear the capture textarea. Any `![[*.m4a]]` audio embeds
-   * in the text are extracted and their files moved to Obsidian's trash
-   * (recoverable), matching the timeline's delete-with-audio behaviour.
-   * Image embeds are text-only cleared (no file deletion) — clearing is for
-   * discarding a draft, not housekeeping attachments.
-   */
-  private async confirmClearInput(value: string): Promise<void> {
-    const audioPaths = extractAudioEmbeds(value);
-    const modal = new Modal(this.app);
-    modal.titleEl.setText(t('capture.clearTitle'));
-    modal.contentEl.addClass('jp-clear-confirm');
-    modal.contentEl.createEl('p', {
-      cls: 'jp-clear-confirm-question',
-      text: audioPaths.length > 0
-        ? t('capture.clearConfirmWithAudio', { n: audioPaths.length })
-        : t('capture.clearConfirm'),
-    });
-    if (audioPaths.length > 0) {
-      const list = modal.contentEl.createEl('ul', { cls: 'jp-clear-confirm-list' });
-      for (const p of audioPaths) list.createEl('li', { text: p });
-    }
-    const actions = modal.contentEl.createDiv({ cls: 'jp-delete-confirm-actions' });
-    const cancelBtn = actions.createEl('button', { cls: 'jp-delete-confirm-cancel', text: t('common.cancel') });
-    cancelBtn.addEventListener('click', () => modal.close());
-    const confirmBtn = actions.createEl('button', {
-      cls: 'mod-warning jp-delete-confirm-confirm',
-      text: t('common.clear'),
-    });
-    confirmBtn.addEventListener('click', runAsync(async () => {
-      modal.close();
-      // Trash embedded audio files (recoverable via Obsidian trash).
-      let trashed = 0;
-      for (const path of audioPaths) {
-        const af = this.app.vault.getAbstractFileByPath(path);
-        if (!(af instanceof TFile)) continue;
-        try {
-          await this.app.fileManager.trashFile(af);
-          trashed++;
-        } catch (err) {
-          console.error(`[Journal Partner] trash audio failed: ${path}`, err);
-        }
-      }
-      this.input.clear();
-      // Clear pending images too — a cleared draft shouldn't carry them.
-      for (const img of this.pendingImages) {
-        if (img.previewUrl) URL.revokeObjectURL(img.previewUrl);
-      }
-      this.pendingImages = [];
-      this.knownImageUrls.clear();
-      this.refreshPendingImages();
-      this.refreshSubmitState();
-      new Notice(
-        audioPaths.length > 0
-          ? t('notice.clearedWithTrash', { trashed, total: audioPaths.length })
-          : t('notice.cleared'),
-      );
-    }));
-    window.setTimeout(() => cancelBtn.focus(), 0);
-    modal.open();
-  }
-
-  /**
-   * Runs after every change to the capture input (typing, paste, our own
-   * inserts). github-image-uploader / Obsidian may drop image links straight
-   * into the text — pull them into the pending strip so the two stay decoupled.
-   */
-  private onInputChanged(userEdit: boolean) {
-    if (userEdit) {
-      this.extractImageLinksFromText();
-      // Any manual edit invalidates the "roll again replaces it" range.
-      this.lastQuoteRange = null;
-      this.updateAutocompleteSuggestions();
-    } else {
-      this.hideAutocompletePopup();
-    }
-    this.refreshSubmitState();
-  }
 
   private scheduleFullRebuild() {
     // Search/review render snapshots — a full rebuild would wipe the query or
@@ -4863,7 +3331,7 @@ export class JournalCaptureView extends ItemView {
       return;
     }
 
-    const input = this.input;
+    const input = this.composer?.input;
     if (!input) return;
 
     this.clearAutoFocusTimers();
@@ -4872,7 +3340,7 @@ export class JournalCaptureView extends ItemView {
 
     const attempt = (): boolean => {
       // Stop if the view was closed / the input was rebuilt under us.
-      if (!this.input || this.input !== input || !input.el.isConnected) return true;
+      if (this.composer?.input !== input || !input.el.isConnected) return true;
       // Only focus while our view is actually on screen. During app launch the
       // leaf can exist before it's painted, so keep retrying rather than
       // giving up on the first pass.
@@ -5289,9 +3757,1627 @@ export class JournalCaptureView extends ItemView {
     }
   }
 
+}
+
+/** The capture card owns its editor, draft, attachments and recording lifecycle. */
+class CaptureComposer extends Component {
+  inputCardEl!: HTMLElement;
+  /** Capture text input — embedded Live Preview editor (textarea fallback). */
+  input!: CaptureInput;
+  private submitBtn!: HTMLButtonElement;
+  private submitLabel!: HTMLSpanElement;
+  private taskBtn!: HTMLButtonElement;
+  private isTaskMode = false;
+  // Quick-tag picker (preset tags in the input card's left button row)
+  private tagBtn!: HTMLButtonElement;
+  private tagPickerEl!: HTMLElement;
+  private tagPickerActive = false;
+  /** Tags selected for the entry being composed, shown as chips above the textarea. */
+  private selectedTags: string[] = [];
+  private tagChipsRowEl!: HTMLElement;
+
+  // Pending images — attached to the entry, previewed below the textarea,
+  // appended at the END of the text on submit.
+  private pendingImages: PendingImage[] = [];
+  private pendingImagesRowEl!: HTMLElement;
+  /** Dedupe keys for images already in the pending strip: `r:<url>` remote, `l:<path>` local. */
+  private knownImageUrls = new Set<string>();
+
+  // Random-quote ("金句") state
+  private quoteBtn!: HTMLButtonElement;
+  /** True while a pick is in flight — blocks double clicks. */
+  private quoteBusy = false;
+  /**
+   * The text we inserted last, so a second click replaces it ("roll again")
+   * instead of appending. Cleared as soon as the user edits the textarea, or
+   * when the range no longer matches the current value.
+   */
+  private lastQuoteRange: { from: number; to: number; text: string } | null = null;
+  /** Recently inserted highlight keys, so consecutive picks differ. */
+  private recentQuoteKeys: string[] = [];
+  /** Book of the most recent pick — the target of "another line from this book". */
+  private lastQuoteBookId: string | null = null;
+  /**
+   * Dedupe stamp for the same-book gesture. On macOS a Ctrl+click can arrive as
+   * both `contextmenu` and `click`; without this the pick would run twice.
+   */
+  private lastSameBookTrigger = 0;
+
+  // Autocomplete state
+  private autocompletePopupEl!: HTMLElement;
+  private autocompleteItemsEl!: HTMLElement;
+  private autocompleteActive = false;
+  private autocompleteType: '@' | '#' | null = null;
+  private autocompleteSelectedIndex = 0;
+  private autocompleteSuggestions: string[] = [];
+  private autocompleteStartPos = 0;  // position of @ or #
+  private autocompleteQuery = '';
+
+  // ── Quick-record via URL scheme ──────────────────────────────────────────
+  /** Bound to the inner startRecording closure once buildInputCard runs. */
+  startRecordingFn: (() => Promise<void>) | null = null;
+
+  constructor(
+    private readonly plugin: JournalPartnerPlugin,
+    private readonly root: HTMLElement,
+    private readonly onSubmitted: () => void | Promise<void>,
+  ) { super(); }
+
+  private get app() { return this.plugin.app; }
+  private disposed = false;
+  private submitting = false;
+  private recordingBusy = false;
+
+  isBusy(): boolean {
+    return this.submitting || this.recordingBusy || this.quoteBusy;
+  }
+
+  onload(): void {
+    this.buildInputCard(this.root);
+    this.registerDomEvent(this.root.ownerDocument, 'click', evt => {
+      if (this.tagPickerActive && !this.inputCardEl.contains(evt.target as Node)) this.toggleTagPicker();
+    });
+  }
+
+  onunload(): void {
+    this.disposed = true;
+    for (const image of this.pendingImages) {
+      if (image.previewUrl) URL.revokeObjectURL(image.previewUrl);
+    }
+    this.pendingImages = [];
+    this.knownImageUrls.clear();
+    this.inputCardEl?.remove();
+  }
+
+  private buildInputCard(root: HTMLElement) {
+    this.inputCardEl = root.createDiv({ cls: 'jp-capture-card' });
+
+    const inputWrapper = this.inputCardEl.createDiv({ cls: 'jp-capture-input-wrapper' });
+    this.tagChipsRowEl = inputWrapper.createDiv({ cls: 'jp-tag-chips' });
+    this.resetSelectedTags();
+
+    this.tagPickerEl = inputWrapper.createDiv({ cls: 'jp-tag-picker' });
+    this.buildTagPickerItems();
+    this.tagPickerEl.hide();
+
+    this.input = createCaptureInput(this.app, inputWrapper, this, {
+      placeholder: t('capture.placeholder'),
+      submitShortcut: () => this.plugin.settings.submitShortcut,
+      onSubmit: () => { void this.handleSubmit(); },
+      onChange: userEdit => this.onInputChanged(userEdit),
+    });
+
+    // Empty card chrome should be as easy to activate as the editor itself.
+    // Keep this synchronous for the iOS keyboard, and only handle bare
+    // containers: editor selections, tag chips, previews and buttons own
+    // their clicks and must not have their focus/caret changed here.
+    this.registerDomEvent(this.inputCardEl, 'click', evt => {
+      if (evt.defaultPrevented || evt.button !== 0) return;
+      const target = evt.target;
+      if (
+        target !== this.inputCardEl &&
+        target !== inputWrapper &&
+        target !== this.input.el &&
+        target !== this.tagChipsRowEl &&
+        target !== this.pendingImagesRowEl
+      ) return;
+      this.input.focus();
+    });
+
+    // Pending-image strip — below the input, shows thumbnails of images
+    // attached to the entry (links stay out of the text).
+    this.pendingImagesRowEl = inputWrapper.createDiv({ cls: 'jp-pending-images' });
+    this.refreshPendingImages();
+
+    // Our own suggestion popup — only used by the textarea fallback (the
+    // embedded editor uses Obsidian's suggesters + MentionSuggest). Capture
+    // phase so arrow/Enter/Escape are handled before the input sees them.
+    inputWrapper.addEventListener('keydown', evt => {
+      if (!this.autocompleteActive || evt.isComposing) return;
+      let handled = true;
+      if (evt.key === 'ArrowUp') this.navigateSuggestions('up');
+      else if (evt.key === 'ArrowDown') this.navigateSuggestions('down');
+      else if (evt.key === 'Enter' || evt.key === 'Tab') this.selectCurrentSuggestion();
+      else if (evt.key === 'Escape') this.hideAutocompletePopup();
+      else handled = false;
+      if (handled) {
+        evt.preventDefault();
+        evt.stopPropagation();
+      }
+    }, true);
+    // Image paste — handled by github-image-uploader when it's installed and
+    // enabled: its document CAPTURE-phase listener runs first and calls
+    // stopImmediatePropagation, so this listener never fires. Without the
+    // uploader we fall back to staging the pasted image locally (saved to the
+    // vault at submit time).
+    //
+    // Capture phase on the input itself: the embedded editor's own paste
+    // handler would otherwise save the image as a vault attachment right away.
+    // An element listener also works when the view lives in a popout window.
+    this.registerDomEvent(this.input.el, 'paste', (evt: ClipboardEvent) => {
+      const items = evt.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.kind !== 'file' || !item.type.startsWith('image/')) continue;
+        evt.preventDefault();
+        evt.stopPropagation();
+        const blob = item.getAsFile();
+        if (!blob) continue;
+        void (async () => {
+          try {
+            const saved = await this.saveImageLocallyForPending(blob);
+            if (saved) new Notice(t('notice.imageStaged'));
+          } catch (err) {
+            new Notice(t('notice.imageFailed', { msg: err instanceof Error ? err.message : String(err) }));
+          }
+        })();
+        return;
+      }
+    }, { capture: true });
+    // Image drag & drop is not supported — tell the user to paste instead.
+    // Capture phase so the editor doesn't import dropped files itself.
+    this.registerDomEvent(this.input.el, 'drop', (e: DragEvent) => {
+      const files = e.dataTransfer?.files;
+      if (!files) return;
+      for (const file of Array.from(files)) {
+        if (!file.type.startsWith('image/')) continue;
+        e.preventDefault();
+        e.stopPropagation();
+        new Notice(t('notice.imageNoDrag'));
+        return;
+      }
+    }, { capture: true });
+    this.registerDomEvent(this.input.el, 'dragover', (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+    }, { capture: true });
+
+    // Autocomplete popup
+    this.autocompletePopupEl = inputWrapper.createDiv({ cls: 'jp-autocomplete-popup' });
+    this.autocompleteItemsEl = this.autocompletePopupEl.createDiv({ cls: 'jp-autocomplete-items' });
+    this.autocompletePopupEl.addEventListener('click', (evt) => {
+      const item = (evt.target as HTMLElement).closest('.jp-autocomplete-item');
+      if (!item) return;
+      const index = Array.from(this.autocompleteItemsEl.querySelectorAll('.jp-autocomplete-item')).indexOf(item);
+      if (index >= 0) {
+        this.autocompleteSelectedIndex = index;
+        this.selectCurrentSuggestion();
+      }
+    });
+
+
+    // Hidden file input for image upload
+    const recBar = this.inputCardEl.createDiv({ cls: 'jp-recording-bar' });
+    recBar.hide();
+    const recWaveRow = recBar.createDiv({ cls: 'jp-recording-wave-row' });
+    const recCanvas = recWaveRow.createEl('canvas', { cls: 'jp-recording-waveform' });
+    const recMeta = recWaveRow.createDiv({ cls: 'jp-recording-meta' });
+    const recTime = recMeta.createSpan({ cls: 'jp-recording-time', text: '00:00' });
+    const recStatus = recMeta.createSpan({ cls: 'jp-recording-status', text: t('capture.recording') });
+    // Centered stop button shown beneath the waveform while recording.
+    const recStopBtn = recBar.createEl('button', {
+      cls: 'jp-recording-stop',
+      attr: { 'aria-label': t('common.cancel') },
+    });
+    setIcon(recStopBtn, 'square');
+
+    let mediaRecorder: MediaRecorder | null = null;
+    let audioChunks: Blob[] = [];
+    let recordingTimeout: number | null = null;
+    let audioCtx: AudioContext | null = null;
+    let analyser: AnalyserNode | null = null;
+    let rafId: number | null = null;
+    let recordStartedAt = 0;
+    // Realtime STT state
+    let realtimeProcessor: ScriptProcessorNode | null = null;
+    let realtimeTimer: number | null = null;
+    let segmentFrames: Float32Array[] = []; // current VAD segment being built
+    let vadSilenceSamples = 0; // consecutive silent samples within the segment
+    let vadSegmentSamples = 0; // total samples in the current segment
+    let lastTranscript = ''; // trailing text from the previous segment → prompt context
+    let realtimeBaseCursor = 0; // insertion point for streamed text
+    let realtimeRegionStart = 0; // textarea index where the streamed region begins
+    let realtimeActive = false; // whether live streaming is on for this session
+    let pendingFlush: Promise<void> = Promise.resolve(); // serialize segment sends
+    let vadFirstSegment = true; // until the first segment flushes, allow an early first-word cut
+    // Realtime STT swallows per-segment failures so one bad chunk doesn't kill
+    // the session — but the user must hear about a systemic failure (wrong
+    // endpoint/model/key) once, instead of "recording works, nothing appears".
+    let sttErrorNotified = false;
+    // VAD tuning (sample-based so it adapts to any sample rate).
+    const VAD_FRAME = 4096;            // ScriptProcessor buffer size
+    const VAD_ENERGY_RMS = 0.012;      // below this RMS → considered silence (lowered so brief in-speech dips aren't misread as pauses)
+    const VAD_SILENCE_CUT_SAMPLES = 0.45; // 450ms of silence ends a segment — long enough to ride through mid-sentence breaths
+    const VAD_MAX_SEG_SAMPLES = 4.0;   // force-cut a segment at 4s (caps worst-case latency)
+    const VAD_MIN_SEG_SAMPLES = 0.8;   // drop segments shorter than 0.8s
+    const VAD_FIRST_FLUSH_SAMPLES = 2.4; // first segment flushes early — but not so early it splits the opening sentence
+
+    const formatDuration = (ms: number) => {
+      const total = Math.floor(ms / 1000);
+      const m = String(Math.floor(total / 60)).padStart(2, '0');
+      const s = String(total % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    };
+
+    const teardownAnalyser = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (realtimeTimer !== null) {
+        window.clearInterval(realtimeTimer);
+        realtimeTimer = null;
+      }
+      if (realtimeProcessor) {
+        try { realtimeProcessor.disconnect(); } catch { /* noop */ }
+        realtimeProcessor = null;
+      }
+      if (audioCtx) {
+        void audioCtx.close();
+        audioCtx = null;
+        analyser = null;
+      }
+      segmentFrames = [];
+      vadSilenceSamples = 0;
+      vadSegmentSamples = 0;
+      lastTranscript = '';
+    };
+
+    // Pick the best supported recording mime, preferring m4a (mp4) and
+    // gracefully degrading to webm. Chromium historically lacks audio/mp4
+    // support, so探测 is mandatory rather than hard-coding.
+    const pickRecordingMime = (): string => {
+      const candidates = [
+        'audio/mp4;codecs=mp4a.40.2',
+        'audio/mp4',
+        'audio/webm;codecs=opus',
+        'audio/webm',
+      ];
+      for (const t of candidates) {
+        try {
+          if (MediaRecorder.isTypeSupported(t)) return t;
+        } catch { /* keep probing */ }
+      }
+      return ''; // let the UA decide
+    };
+
+    const drawWaveform = () => {
+      if (!analyser || !recCanvas) {
+        rafId = null;
+        return;
+      }
+      const ctx2d = recCanvas.getContext('2d');
+      if (!ctx2d) {
+        rafId = null;
+        return;
+      }
+      const buf = new Uint8Array(analyser.fftSize);
+      analyser.getByteTimeDomainData(buf);
+      const w = recCanvas.width;
+      const h = recCanvas.height;
+      ctx2d.clearRect(0, 0, w, h);
+
+      const stroke = getComputedStyle(recBar)
+        .getPropertyValue('--jp-recording-stroke')
+        .trim() || '#7c3aed';
+      ctx2d.fillStyle = stroke;
+
+      // Symmetric capsule bars mirrored around the horizontal mid-line.
+      const barCount = 48;
+      const gap = Math.max(1, w * 0.012);
+      const barW = (w - gap * (barCount - 1)) / barCount;
+      const mid = h / 2;
+      const maxHalf = mid * 0.98; // let bars nearly touch the edges
+      const minHalf = Math.max(1, h * 0.05); // baseline so bars always read
+      const samplesPerBar = buf.length / barCount;
+      const r = barW / 2; // fully rounded → capsule
+      // Per-bar smoothing state, created once and reused across frames.
+      const smoother = drawWaveform as unknown as { _smooth?: Float32Array };
+      let smooth = smoother._smooth;
+      if (!smooth) {
+        smooth = new Float32Array(barCount);
+        smoother._smooth = smooth;
+      }
+      const gain = 2.4; // amplify raw mic level (typically 0.1–0.3)
+
+      for (let i = 0; i < barCount; i++) {
+        // Peak amplitude in this bar's slice of samples.
+        let peak = 0;
+        const start = Math.floor(i * samplesPerBar);
+        const end = Math.floor((i + 1) * samplesPerBar);
+        for (let j = start; j < end; j++) {
+          const v = Math.abs(buf[j] - 128) / 128; // 0..1
+          if (v > peak) peak = v;
+        }
+        // Non-linear expansion so quiet speech still moves the bars visibly:
+        // gain → clamp → sqrt curve lifts the lower end.
+        const expanded = Math.sqrt(Math.min(1, peak * gain));
+        // Smooth toward the new value to avoid jitter (attack/release).
+        const prev = smooth[i];
+        const target = expanded > prev ? expanded : prev * 0.82 + expanded * 0.18;
+        smooth[i] = target;
+        const half = Math.max(minHalf, target * maxHalf);
+        const x = i * (barW + gap);
+        // Top + bottom mirrored capsules.
+        if (typeof ctx2d.roundRect === 'function') {
+          ctx2d.beginPath();
+          ctx2d.roundRect(x, mid - half, barW, half, r);
+          ctx2d.fill();
+          ctx2d.beginPath();
+          ctx2d.roundRect(x, mid, barW, half, r);
+          ctx2d.fill();
+        } else {
+          ctx2d.fillRect(x, mid - half, barW, half);
+          ctx2d.fillRect(x, mid, barW, half);
+        }
+      }
+
+      recTime.setText(formatDuration(performance.now() - recordStartedAt));
+      rafId = window.requestAnimationFrame(drawWaveform);
+    };
+
+    const stopRecording = async () => {
+      if (!mediaRecorder || mediaRecorder.state === 'inactive') return;
+      // Freeze the live UI immediately so the waveform/duration stop the
+      // moment the user clicks stop — don't wait for onstop or network.
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (realtimeTimer !== null) {
+        window.clearInterval(realtimeTimer);
+        realtimeTimer = null;
+      }
+      if (realtimeProcessor) {
+        try { realtimeProcessor.disconnect(); } catch { /* noop */ }
+        realtimeProcessor = null;
+      }
+      mediaRecorder.stop();
+      mediaRecorder.stream.getTracks().forEach(track => track.stop());
+      if (recordingTimeout !== null) {
+        window.clearTimeout(recordingTimeout);
+        recordingTimeout = null;
+      }
+    };
+
+    const sttConfigured = () => {
+      const s = this.plugin.settings;
+      return s.sttEnabled && s.sttEndpoint.trim().length > 0 && s.sttApiKey.trim().length > 0;
+    };
+
+    const wantRealtime = () => sttConfigured() && this.plugin.settings.sttRealtime;
+
+    // Append streamed text right after the streaming cursor, keeping the
+    // caret at the end so the next chunk lands next to it.
+    const appendStreamedText = (text: string) => {
+      // Clamp: the user may have deleted text while dictation was running.
+      const pos = Math.min(realtimeBaseCursor, this.input.getValue().length);
+      this.input.replaceRange(text, pos, pos);
+      realtimeBaseCursor = pos + text.length;
+    };
+
+    // Encode captured Float32 PCM frames into a standalone 16-bit PCM WAV
+    // blob — independently decodable, so every chunk transcribes on its own.
+    const encodeWav = (frames: Float32Array[], sampleRate: number): Blob => {
+      const total = frames.reduce((n, f) => n + f.length, 0);
+      if (total === 0) return new Blob([], { type: 'audio/wav' });
+      const buffer = new ArrayBuffer(44 + total * 2);
+      const view = new DataView(buffer);
+      const writeStr = (off: number, s: string) => {
+        for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+      };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + total * 2, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);          // PCM
+      view.setUint16(22, 1, true);          // mono
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, total * 2, true);
+      let off = 44;
+      for (const frame of frames) {
+        for (let i = 0; i < frame.length; i++) {
+          let s = Math.max(-1, Math.min(1, frame[i]));
+          view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+          off += 2;
+        }
+      }
+      return new Blob([buffer], { type: 'audio/wav' });
+    };
+
+    // RMS energy of a PCM frame → drives voice-activity detection.
+    const frameRms = (frame: Float32Array): number => {
+      let sum = 0;
+      for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
+      return Math.sqrt(sum / frame.length);
+    };
+
+    // Transcribe one VAD segment with the previous segment's trailing text as
+    // `prompt` context, then append the result. Serialized so segments are
+    // sent in order even if transcription outpaces real time.
+    const transcribeSegment = (frames: Float32Array[], sr: number) => {
+      pendingFlush = pendingFlush.then(async () => {
+        if (this.disposed) return;
+        const wav = encodeWav(frames, sr);
+        if (wav.size < 4000) return; // too short → unstable transcript, skip
+        try {
+          // Feed the tail of the prior transcript as context so cross-segment
+          // homophones / word-boundary carryover resolve correctly.
+          const promptText = lastTranscript.slice(-64);
+          const t = (await this.transcribeAudio(wav, promptText)).trim();
+          if (!this.disposed && t.length > 0) {
+            appendStreamedText(t);
+            lastTranscript = (lastTranscript + t).slice(-256);
+          }
+        } catch (err) {
+          // A failed segment shouldn't kill the live session — drop and continue,
+          // but surface the first failure so a bad endpoint/model/key isn't a
+          // silent dead end.
+          if (!sttErrorNotified) {
+            sttErrorNotified = true;
+            new Notice(
+              t('notice.sttFailed', {
+                msg: err instanceof Error ? err.message : String(err),
+              }),
+            );
+          }
+        }
+      });
+    };
+
+    // Flush whatever is currently accumulated in the segment buffer. Used both
+    // by the max-length force-cut and by the final flush on stop.
+    const flushCurrentSegment = () => {
+      if (!audioCtx) return;
+      if (segmentFrames.length === 0) return;
+      const sr = audioCtx.sampleRate;
+      const seg = segmentFrames;
+      segmentFrames = [];
+      vadSegmentSamples = 0;
+      vadSilenceSamples = 0;
+      if (seg.reduce((n, f) => n + f.length, 0) / sr < VAD_MIN_SEG_SAMPLES) return;
+      vadFirstSegment = false;
+      void transcribeSegment(seg, sr);
+    };
+
+    // Inspect an incoming PCM frame for voice activity; either accumulate it
+    // into the current segment or cut at a silence boundary and transcribe.
+    const ingestFrame = (frame: Float32Array) => {
+      if (!audioCtx) return;
+      const sr = audioCtx.sampleRate;
+      segmentFrames.push(new Float32Array(frame));
+      vadSegmentSamples += frame.length;
+
+      const silent = frameRms(frame) < VAD_ENERGY_RMS;
+      vadSilenceSamples = silent ? vadSilenceSamples + frame.length : 0;
+
+      // Cut after a pause (natural phrase boundary) — best accuracy per send.
+      if (vadSilenceSamples >= VAD_SILENCE_CUT_SAMPLES * sr
+          && vadSegmentSamples >= VAD_MIN_SEG_SAMPLES * sr) {
+        flushCurrentSegment();
+        return;
+      }
+      // First segment flushes early (before any pause) so the user sees the
+      // first words quickly instead of waiting for a silence boundary.
+      if (vadFirstSegment && vadSegmentSamples >= VAD_FIRST_FLUSH_SAMPLES * sr) {
+        flushCurrentSegment();
+        return;
+      }
+      // Force-cut overly long segments so latency stays bounded.
+      if (vadSegmentSamples >= VAD_MAX_SEG_SAMPLES * sr) {
+        flushCurrentSegment();
+      }
+    };
+
+    const insertAtCursor = (text: string) => {
+      const { from, to } = this.input.getSelection();
+      this.input.replaceRange(text + ' ', from, to);
+    };
+
+    this.register(() => {
+      this.startRecordingFn = null;
+      if (mediaRecorder) {
+        mediaRecorder.onstop = null;
+        mediaRecorder.ondataavailable = null;
+        if (mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+        mediaRecorder.stream.getTracks().forEach(track => track.stop());
+      }
+      if (recordingTimeout !== null) window.clearTimeout(recordingTimeout);
+      teardownAnalyser();
+    });
+
+    const startRecording = async () => {
+      if (this.disposed || this.recordingBusy) return;
+      this.recordingBusy = true;
+      let stream: MediaStream | undefined;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (this.disposed) {
+          stream.getTracks().forEach(track => track.stop());
+          return;
+        }
+        audioChunks = [];
+        const mime = pickRecordingMime();
+        mediaRecorder = mime
+          ? new MediaRecorder(stream, { mimeType: mime })
+          : new MediaRecorder(stream);
+        const outType = mime.startsWith('audio/mp4') ? 'audio/mp4' : 'audio/webm';
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data.size > 0) audioChunks.push(e.data);
+        };
+
+        mediaRecorder.onstop = async () => {
+          // Flush the tail segment and snapshot the in-flight chain BEFORE
+          // any await. We must insert the audio embed *after* every queued
+          // segment's `appendStreamedText` has run, otherwise a slow final
+          // segment would land AFTER the embed (re-ordering the text).
+          //
+          // We capture `pendingFlush` here and await it (no timeout race) so
+          // the chain fully drains. The waveform is torn down immediately so
+          // the UI doesn't appear stuck; only the final text append waits on
+          // the network. A genuinely-hung segment is rare; if it happens the
+          // user can reload the plugin and the text already on screen is kept.
+          if (realtimeActive && audioCtx) flushCurrentSegment();
+          const flushChain = pendingFlush;
+          teardownAnalyser();
+          const audioBlob = new Blob(audioChunks, { type: outType });
+          const wantSTT = sttConfigured();
+          // Keep the recBar visible with a breathing effect while we finish
+          // the final transcription. The stop button is hidden (recording
+          // already stopped) and the icon group + NOTE button stay hidden
+          // until the final text has landed (so the user sees the result
+          // appear together with the action buttons coming back).
+          recStatus.setText(t('capture.transcribing'));
+          recBar.addClass('is-transcribing');
+          recBar.show();
+          try {
+            const audioEmbed = await this.saveAudioToVault(audioBlob);
+            if (this.disposed) return;
+            let text = '';
+            // In realtime mode, keep the streamed draft as-is (faster, no
+            // extra API call) and just append audio. In non-realtime mode,
+            // transcribe the full recording now.
+            if (!realtimeActive && wantSTT) {
+              try {
+                text = (await this.transcribeAudio(audioBlob)).trim();
+              } catch (err) {
+                new Notice(t('notice.sttFailed', { msg: err instanceof Error ? err.message : String(err) }));
+              }
+            }
+            // Drain any still-in-flight live segments before we touch the
+            // text again. This guarantees the embed lands at the end of the
+            // streamed text, never in the middle.
+            await flushChain;
+            if (this.disposed) return;
+            if (realtimeActive) {
+              // Keep the live draft; append the audio embed after it.
+              appendStreamedText(` ${audioEmbed}`);
+            } else {
+              insertAtCursor(text.length > 0 ? `${text} ${audioEmbed}` : audioEmbed);
+            }
+          } catch (err) {
+            new Notice(t('notice.recSaveFailed', { msg: err instanceof Error ? err.message : String(err) }));
+          } finally {
+            this.recordingBusy = false;
+            // RecBar fades out and the action bar (icon group + NOTE button)
+            // comes back together — the user sees the result and the controls
+            // to act on it arrive in the same beat.
+            recBar.removeClass('is-transcribing');
+            recBar.removeClass('jp-bar-entering');
+            recBar.hide();
+            actions.removeClass('is-recording');
+          }
+        };
+
+        mediaRecorder.start();
+
+        // Decide live-streaming for this session.
+        realtimeActive = wantRealtime();
+
+        // Wire up the live waveform + duration. Do NOT connect analyser to
+        // destination — that would route mic back to speakers and cause feedback.
+        try {
+          const Ctor = window.AudioContext
+            || (window as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+          if (!Ctor) throw new Error('AudioContext unavailable');
+          audioCtx = new Ctor();
+          const source = audioCtx.createMediaStreamSource(stream);
+          analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 1024;
+          source.connect(analyser);
+
+          // Realtime capture: tap the same source via a ScriptProcessor and
+          // segment by voice activity (silence boundaries) for transcription.
+          if (realtimeActive) {
+            realtimeRegionStart = this.input.getSelection().from;
+            realtimeBaseCursor = realtimeRegionStart;
+            lastTranscript = '';
+            segmentFrames = [];
+            vadSilenceSamples = 0;
+            vadSegmentSamples = 0;
+            vadFirstSegment = true;
+            const sp = audioCtx.createScriptProcessor(VAD_FRAME, 1, 1);
+            sp.onaudioprocess = (ev: AudioProcessingEvent) => {
+              ingestFrame(ev.inputBuffer.getChannelData(0));
+            };
+            source.connect(sp);
+            // ScriptProcessor must connect somewhere to fire; analyser suffices.
+            sp.connect(analyser);
+            realtimeProcessor = sp;
+          }
+
+          // Reveal the bar FIRST, then measure — reading clientWidth while
+          // display:none returns 0 and the canvas ends up 1px wide (invisible).
+          // The `jp-bar-entering` class triggers a one-shot fade+slide
+          // animation; we remove it after hide so the next show replays it.
+          recStatus.setText(realtimeActive ? t('capture.realtimeTranscribing') : t('capture.recording'));
+          recBar.show();
+          recBar.addClass('jp-bar-entering');
+          const dpr = window.devicePixelRatio || 1;
+          recCanvas.width = Math.max(1, recCanvas.clientWidth) * dpr;
+          recCanvas.height = Math.max(1, recCanvas.clientHeight) * dpr;
+          recordStartedAt = performance.now();
+          rafId = window.requestAnimationFrame(drawWaveform);
+        } catch {
+          // Analyser/realtime are optional — recording still works without them.
+        }
+
+        // Switch the mic icon to a stop square first so the user gets
+        // immediate click feedback, then add the is-recording class so the
+        // colour change is animated (not a flash). Trigger the focus-
+        // recording mode (icon group + submit collapse) at the same time
+        // as the recBar reveal so the two animations overlap and feel like
+        // a single transition rather than a sequence.
+        setIcon(micBtn, 'square');
+        micBtn.addClass('is-recording');
+        actions.addClass('is-recording');
+
+        recordingTimeout = window.setTimeout(() => {
+          void stopRecording();
+          new Notice(t('notice.recAutoStopped'));
+        }, 5 * 60 * 1000);
+      } catch (err) {
+        this.recordingBusy = false;
+        stream?.getTracks().forEach(track => track.stop());
+        if (this.disposed) return;
+        new Notice(t('notice.micFailed', { msg: err instanceof Error ? err.message : String(err) }));
+      }
+    };
+
+    // Expose to beginRecording() so the URL handler can trigger recording.
+    this.startRecordingFn = startRecording;
+
+    const actions = this.inputCardEl.createDiv({ cls: 'jp-capture-actions' });
+
+    const buttonRow = actions.createDiv({ cls: 'jp-capture-button-row' });
+    this.tagBtn = buttonRow.createEl('button', {
+      cls: 'jp-capture-tag-btn',
+      attr: { 'aria-label': t('capture.insertTag') },
+    });
+    setIcon(this.tagBtn, 'tag');
+    this.tagBtn.addEventListener('click', evt => {
+      evt.stopPropagation();
+      this.toggleTagPicker();
+    });
+
+    // Random-quote button — pulls one highlight from WeRead and inserts it
+    // into the textarea (the "golden sentence" shortcut). Ctrl/Cmd+click (or
+    // right-click) draws another line from the same book.
+    this.quoteBtn = buttonRow.createEl('button', {
+      cls: 'jp-capture-quote-btn',
+      attr: {
+        'aria-label': t('capture.randomQuote'),
+        title: this.plugin.settings.quoteSameBookReroll
+          ? t('capture.randomQuoteHint')
+          : t('capture.randomQuote'),
+      },
+    });
+    setIcon(this.quoteBtn, 'book-open');
+    this.refreshQuoteButton();
+    this.quoteBtn.addEventListener('click', (evt) => {
+      evt.stopPropagation();
+      const sameBook = this.plugin.settings.quoteSameBookReroll
+        && (evt.ctrlKey || evt.metaKey);
+      void this.insertRandomQuote(sameBook);
+    });
+    // macOS turns Ctrl+click into a context menu and never fires `click`, so
+    // the same gesture has to come through here. The button has no context menu
+    // of its own, so hijacking it costs nothing.
+    this.quoteBtn.addEventListener('contextmenu', (evt) => {
+      if (!this.plugin.settings.quoteSameBookReroll) return;
+      evt.preventDefault();
+      evt.stopPropagation();
+      void this.insertRandomQuote(true);
+    });
+
+    // Image button — opens the hidden file picker. The selected file is
+    // handled by github-image-uploader when it's installed: it registers a
+    // capture-phase `change` listener on document that runs BEFORE this
+    // input's own target-phase listener and calls stopImmediatePropagation,
+    // so its upload/local-save modal takes over. When the uploader is NOT
+    // installed, our own listener below fires instead and saves the image to
+    // the vault — the button works for everyone.
+    const imageBtn = buttonRow.createEl('button', {
+      cls: 'jp-capture-image-btn',
+      attr: { 'aria-label': t('capture.uploadImage') },
+    });
+    setIcon(imageBtn, 'image');
+    imageBtn.addEventListener('click', () => {
+      // Point workspace.activeEditor at the capture box so an uploader that
+      // inserts via the editor API writes here, not into the open note.
+      this.input.markActive();
+      imageFileInput.click();
+    });
+
+    // Hidden file input for image upload — triggers the file picker only.
+    const imageFileInput = this.inputCardEl.createEl('input', {
+      cls: 'jp-capture-image-input',
+      attr: {
+        type: 'file',
+        accept: 'image/*',
+      },
+    });
+    imageFileInput.hide();
+    // Fallback handler when github-image-uploader isn't installed (see above).
+    imageFileInput.addEventListener('change', runAsync(async () => {
+      const files = imageFileInput.files;
+      if (!files || files.length === 0) return;
+      const file = files[0];
+      imageFileInput.value = '';
+      if (!file.type.startsWith('image/')) return;
+      try {
+        const saved = await this.saveImageLocallyForPending(file);
+        if (saved) new Notice(t('notice.imageSavedLocal'));
+      } catch (err) {
+        new Notice(t('notice.imageFailed', { msg: err instanceof Error ? err.message : String(err) }));
+      }
+    }));
+
+    // Microphone button
+    const micBtn = buttonRow.createEl('button', {
+      cls: 'jp-capture-mic-btn',
+      attr: { 'aria-label': t('capture.record') },
+    });
+    setIcon(micBtn, 'mic');
+
+    // Shared stop path: stop recording + restore the idle UI (icon group,
+    // submit button) with a smooth transition. The actual text insert /
+    // transcription runs async in onstop, independent of this UI restore.
+    //
+    // We deliberately keep `actions.is-recording` set here so the icon group
+    // and NOTE button stay hidden until the final text has been written. The
+    // recBar is switched to its "transcribing" state by onstop, and only
+    // removed from .is-recording once the last segment has landed.
+    const doStop = async () => {
+      await stopRecording();
+      micBtn.removeClass('is-recording');
+      setIcon(micBtn, 'mic');
+    };
+
+    micBtn.addEventListener('click', runAsync(async () => {
+      if (!mediaRecorder || mediaRecorder.state === 'inactive') {
+        await startRecording();
+      } else {
+        await doStop();
+      }
+    }));
+
+    // Stop button centered under the waveform.
+    recStopBtn.addEventListener('click', () => void doStop());
+
+    // Task button
+    this.taskBtn = buttonRow.createEl('button', {
+      cls: 'jp-capture-task-btn',
+      attr: { 'aria-label': t('capture.toggleTask') },
+    });
+    this.setTaskMode(this.isTaskMode);
+    this.taskBtn.addEventListener('click', () => {
+      this.setTaskMode(!this.isTaskMode);
+    });
+
+    this.submitBtn = actions.createEl('button', {
+      cls: 'jp-capture-submit',
+    });
+    const submitIcon = this.submitBtn.createSpan({ attr: { 'aria-hidden': 'true' } });
+    setIcon(submitIcon, 'send');
+    this.submitLabel = this.submitBtn.createSpan({ text: 'NOTE' });
+    this.submitBtn.addEventListener('click', () => {
+      void this.handleSubmit();
+    });
+
+    this.refreshSubmitState();
+  }
+
+  /** Keep the task-mode value and its button presentation in sync. */
+  private setTaskMode(enabled: boolean): void {
+    this.isTaskMode = enabled;
+    this.taskBtn.toggleClass('is-active', enabled);
+    setIcon(this.taskBtn, enabled ? 'square-check' : 'list');
+  }
+
+  // ── Random quote ("金句") ────────────────────────────────────────────────
+
+  /**
+   * Pull one random WeRead highlight and drop it into the input.
+   *
+   * Repeat clicks *replace* the previously inserted quote, so the button reads
+   * as "roll again". As soon as the user edits the textarea, quotes are
+   * inserted at the caret instead and their own text is never overwritten.
+   *
+   * @param sameBook draw another line from the book of the previous pick
+   *                 (Ctrl/Cmd+click). Falls back to a normal pick when there is
+   *                 no previous book, e.g. on the very first click.
+   */
+  private async insertRandomQuote(sameBook = false): Promise<void> {
+    if (this.disposed || this.quoteBusy) return;
+
+    const settings = this.plugin.settings;
+    if (settings.wereadApiKey.trim().length === 0) {
+      new Notice(t('quote.noApiKey'));
+      return;
+    }
+
+    const pluginDir = this.plugin.manifest.dir;
+    if (!pluginDir) {
+      new Notice(t('quote.failed', { msg: t('quote.noPluginDir') }));
+      return;
+    }
+
+    // Collapse the macOS Ctrl+click double gesture (contextmenu + click).
+    if (sameBook) {
+      const now = Date.now();
+      if (now - this.lastSameBookTrigger < 300) return;
+      this.lastSameBookTrigger = now;
+    }
+
+    const bookId = sameBook && this.lastQuoteBookId ? this.lastQuoteBookId : undefined;
+    const wantSameBook = bookId !== undefined;
+
+    // Keep the tooltip honest when the setting was toggled after the view opened.
+    this.quoteBtn.setAttr('title', settings.quoteSameBookReroll
+      ? t('capture.randomQuoteHint')
+      : t('capture.randomQuote'));
+
+    this.quoteBusy = true;
+    this.quoteBtn.addClass('is-loading');
+    try {
+      const quote = await pickRandomQuote(
+        this.app,
+        pluginDir,
+        settings,
+        this.recentQuoteKeys,
+        { bookId },
+      );
+      if (this.disposed) return;
+      if (!quote) {
+        new Notice(t(wantSameBook ? 'quote.sameBookEmpty' : 'quote.none'));
+        return;
+      }
+      this.lastQuoteBookId = quote.bookId;
+      this.recentQuoteKeys.push(quote.key);
+      if (this.recentQuoteKeys.length > 30) this.recentQuoteKeys.shift();
+      this.applyQuoteTag(settings);
+      this.insertQuoteText(formatQuoteInsertion(this.app, quote, settings));
+    } catch (err) {
+      console.error('[Journal Partner] random quote failed', err);
+      new Notice(t('quote.failed', { msg: err instanceof Error ? err.message : String(err) }));
+    } finally {
+      this.quoteBusy = false;
+      this.quoteBtn.removeClass('is-loading');
+    }
+  }
+
+  /**
+   * Select the tag configured for reviewed quotes (`quoteTag`, e.g.
+   * `#log/reading`) so the entry lands tagged without typing it. The chip row
+   * above the textarea shows it, and `handleSubmit` prepends it like any other
+   * selected tag.
+   *
+   * This **replaces** the current selection — a reviewed quote is a reading
+   * entry, so the tags seeded from `defaultTags` (e.g. the daily
+   * `#log/thinking`) are dropped rather than stacked on top.
+   */
+  private applyQuoteTag(settings: JournalPartnerSettings): void {
+    const tag = normalizeTag(settings.quoteTag ?? '');
+    if (tag.length === 0) return;
+    if (this.selectedTags.length === 1 && this.selectedTags[0] === tag) return;
+    this.selectedTags = [tag];
+    this.refreshTagChips();
+  }
+
+  /**
+   * Replace the last inserted quote when it is still untouched, otherwise
+   * insert at the caret. Writes through the input adapter report
+   * `userEdit=false`, so they don't trigger the "user edited" reset.
+   */
+  private insertQuoteText(text: string): void {
+    const value = this.input.getValue();
+    const previous = this.lastQuoteRange;
+    const untouched =
+      previous !== null && value.slice(previous.from, previous.to) === previous.text;
+
+    if (untouched && previous) {
+      this.input.replaceRange(text, previous.from, previous.to);
+      this.lastQuoteRange = { from: previous.from, to: previous.from + text.length, text };
+    } else {
+      const { from, to } = this.input.getSelection();
+      this.input.replaceRange(text, from, to);
+      this.lastQuoteRange = { from, to: from + text.length, text };
+    }
+
+    this.input.focus();
+  }
+
+  /** Show the quote button only when the feature is enabled in settings. */
+  public refreshQuoteButton(): void {
+    // A class, not .toggle(): the button's display is set with !important.
+    this.quoteBtn?.toggleClass('jp-hidden', !this.plugin.settings.quoteEnabled);
+  }
+
+  /**
+   * Resolve the full vault path to save an attachment at.
+   *
+   * - No configured folder → defer entirely to Obsidian's
+   *   `getAvailablePathForAttachment`: it reads the real "Files & links →
+   *   Default location for new attachments" setting (`attachmentFolderPath`,
+   *   NOT the new-file setting), honours the `.` (same folder as note) and
+   *   `/` (vault root) special values, creates the parent dir, and de-dupes.
+   * - Configured folder (or `/` for vault root) → de-dupe the base name
+   *   against THAT folder and ensure it exists. `getAvailablePathForAttachment`
+   *   can't be reused here: it de-dupes against the *attachment*-setting
+   *   folder, so when the two differ the suffix would be wrong — it would
+   *   skip a name that collides in our folder, or append one needlessly.
+   *
+   * Note: `FileManager.getNewFileParent` reads the *new-note* location
+   * (`newFileLocation` / `newFileFolderPath`), a different setting from the
+   * attachment folder — using it here was a bug that landed files in the
+   * new-note folder instead of the attachment folder.
+   */
+  private async resolveAttachmentPath(configuredFolder: string, baseName: string): Promise<string> {
+    const configured = configuredFolder.trim();
+    if (configured.length === 0) {
+      const todayNote = getDailyNote(moment(), getAllDailyNotes());
+      const sourcePath = todayNote?.path ?? '';
+      return this.app.fileManager.getAvailablePathForAttachment(baseName, sourcePath);
+    }
+    // User-configured folder (`/` → vault root). De-dupe against it directly.
+    const folder = configured === '/' ? '' : configured;
+    const prefix = folder ? `${folder}/` : '';
+    let candidate = `${prefix}${baseName}`;
+    if (this.app.vault.getAbstractFileByPath(candidate)) {
+      const dot = baseName.lastIndexOf('.');
+      const stem = dot === -1 ? baseName : baseName.slice(0, dot);
+      const ext = dot === -1 ? '' : baseName.slice(dot);
+      let n = 1;
+      candidate = `${prefix}${stem} ${n}${ext}`;
+      while (this.app.vault.getAbstractFileByPath(candidate)) {
+        n++;
+        candidate = `${prefix}${stem} ${n}${ext}`;
+      }
+    }
+    await this.ensureAttachmentFolder(folder);
+    return candidate;
+  }
+
+  /**
+   * Create `folder` and any missing parents. `vault.createFolder` only
+   * creates a single level, so a nested configured path like `Assets/Audio`
+   * would fail if `Assets` doesn't exist yet. No-op for empty (vault root).
+   */
+  private async ensureAttachmentFolder(folder: string): Promise<void> {
+    if (!folder) return;
+    let current = '';
+    for (const part of folder.split('/').filter(Boolean)) {
+      current = current ? `${current}/${part}` : part;
+      if (!this.app.vault.getAbstractFileByPath(current)) {
+        await this.app.vault.createFolder(current);
+      }
+    }
+  }
+
+  private async saveAudioToVault(blob: Blob): Promise<string> {
+    const ext = blob.type === 'audio/mp4' ? 'm4a' : 'webm';
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const baseName = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.${ext}`;
+    const filePath = await this.resolveAttachmentPath(this.plugin.settings.recordingFolder, baseName);
+    const buffer = await blob.arrayBuffer();
+    const file = await this.app.vault.createBinary(filePath, buffer);
+    return `![[${file.path}]]`;
+  }
+
+  // ── Pending-image helpers ────────────────────────────────────────────────
+
+  /**
+   * Re-render the pending-image strip from `pendingImages`. Each image gets a
+   * small thumbnail, a local/remote badge, and a remove button. Hidden when
+   * there are no pending images.
+   */
+  private refreshPendingImages(): void {
+    this.pendingImagesRowEl.empty();
+    if (this.pendingImages.length === 0) {
+      this.pendingImagesRowEl.hide();
+      return;
+    }
+    this.pendingImagesRowEl.show();
+
+    this.pendingImages.forEach((img, index) => {
+      const thumb = this.pendingImagesRowEl.createDiv({ cls: 'jp-pending-image' });
+
+      // Local vault files need getResourcePath to produce a displayable src.
+      // Unsaved picked files use their objectURL preview.
+      let src = img.url;
+      if (img.previewUrl) {
+        src = img.previewUrl;
+      } else if (!img.isRemote && img.vaultPath) {
+        const file = this.app.vault.getAbstractFileByPath(img.vaultPath);
+        if (file instanceof TFile) src = this.app.vault.getResourcePath(file);
+      }
+      thumb.createEl('img', { cls: 'jp-pending-image-thumb', attr: { src, alt: '' } });
+
+      const remove = thumb.createEl('button', {
+        cls: 'jp-pending-image-remove',
+        attr: { 'aria-label': t('capture.removeImage') },
+      });
+      setIcon(remove, 'x');
+      remove.addEventListener('click', (evt) => {
+        evt.stopPropagation();
+        this.pendingImages.splice(index, 1);
+        // Revoke the object URL for unsaved local files.
+        if (img.previewUrl) URL.revokeObjectURL(img.previewUrl);
+        // Forget the dedupe key so the same link can be pasted again later.
+        const key = img.file
+          ? `l:${img.file.name}:${img.file.size}`
+          : img.isRemote ? `r:${img.url}` : `l:${img.vaultPath ?? img.url}`;
+        this.knownImageUrls.delete(key);
+        this.refreshPendingImages();
+        this.refreshSubmitState();
+        // Images newly saved to the vault this session are removed from the
+        // vault too (into Obsidian's trash) — removing the thumbnail should
+        // not leave an orphan file behind.
+        if (img.deleteOnRemove && img.vaultPath) {
+          const af = this.app.vault.getAbstractFileByPath(img.vaultPath);
+          if (af instanceof TFile) {
+            void this.app.fileManager.trashFile(af).catch(err => {
+              console.error('[Journal Partner] trash image failed', img.vaultPath, err);
+            });
+          }
+        }
+      });
+
+      const badge = thumb.createDiv({
+        cls: 'jp-pending-image-badge' + (img.isRemote ? ' is-remote' : ' is-local'),
+      });
+      badge.setText(img.isRemote ? t('common.remote') : t('common.local'));
+    });
+  }
+
+  /**
+   * Fallback used when github-image-uploader isn't installed: register the
+   * picked image with the pending strip WITHOUT writing to the vault yet.
+   * The File is held on the pending entry and saved to the vault only at
+   * submit time (see handleSubmit). Returns false if already pending (dedupe).
+   */
+  private async saveImageLocallyForPending(file: File): Promise<boolean> {
+    const key = `l:${file.name}:${file.size}`;
+    if (this.knownImageUrls.has(key)) return false;
+    this.knownImageUrls.add(key);
+    const previewUrl = URL.createObjectURL(file);
+    this.pendingImages.push({
+      markdown: '', // filled in at submit once the vault path is known
+      url: previewUrl,
+      previewUrl,
+      isRemote: false,
+      file,
+    });
+    this.refreshPendingImages();
+    this.refreshSubmitState();
+    return true;
+  }
+
+  /**
+   * Write a deferred local image (picked but not yet saved) to the vault at
+   * submit time. Returns the final markdown link, or null on failure (the
+   * caller skips the image rather than aborting the whole entry).
+   */
+  private async savePendingFileToVault(img: PendingImage): Promise<string | null> {
+    if (!img.file) return null;
+    const ext = img.file.type === 'image/png' ? 'png'
+      : img.file.type === 'image/gif' ? 'gif'
+      : img.file.type === 'image/webp' ? 'webp'
+      : img.file.type === 'image/jpeg' ? 'jpg' : 'png';
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const baseName = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.${ext}`;
+    try {
+      const filePath = await this.resolveAttachmentPath(this.plugin.settings.imageFolder, baseName);
+      const buffer = await img.file.arrayBuffer();
+      const vaultFile = await this.app.vault.createBinary(filePath, buffer);
+      img.vaultPath = vaultFile.path;
+      img.url = vaultFile.path;
+      // Use a wiki embed rather than `![](vault-relative-path)`: markdown image
+      // links resolve relative to the *note's* folder, so a vault-root path
+      // breaks whenever the attachment folder differs from the daily-note
+      // folder (spaces/Chinese in the path make it worse). Wiki embeds resolve
+      // against the vault root and are what `saveAudioToVault` already uses.
+      img.markdown = `![[${vaultFile.path}]]`;
+      // Free the object URL — the thumbnail now renders via getResourcePath.
+      if (img.previewUrl) {
+        URL.revokeObjectURL(img.previewUrl);
+        img.previewUrl = undefined;
+      }
+      return img.markdown;
+    } catch (err) {
+      console.error('[Journal Partner] save pending image failed', err);
+      new Notice(t('notice.imageFailed', { msg: err instanceof Error ? err.message : String(err) }));
+      return null;
+    }
+  }
+
+  /**
+   * Pull image links out of the textarea and into the pending strip.
+   *
+   * github-image-uploader writes `![alt](url)` into our textarea (via
+   * textarea.value + a bubbling `input` event) — we detect it here and move
+   * it out of the text, keeping the input box clean. We also recognise:
+   *   - `![[path.png]]` wikilink embeds of image files (local thumbnails)
+   *   - bare `https://…` URLs ending in an image extension (remote)
+   * Anything else (audio embeds, plain notes, non-image URLs) is left alone.
+   *
+   * Decoupling note: this never uploads or saves anything itself — it only
+   * reads what's in the textarea. Two plugins stay independent.
+   */
+  private extractImageLinksFromText(): void {
+    const value = this.input.getValue();
+    if (value.length === 0) return;
+
+    const imageExt = '(?:png|jpe?g|gif|webp|svg|avif|bmp|ico)';
+    // `![alt](url)` — any URL: http(s) = remote, otherwise local vault path.
+    const reMd = new RegExp('!\\[([^\\]]*)\\]\\(([^)\\s]+)\\)', 'g');
+    // `![[path]]` wikilink — only extracted when the target has an image extension.
+    const reWiki = new RegExp('!\\[\\[([^\\]|#]+?)(?:\\|.*?)?\\]\\]', 'g');
+    // Bare http(s) URL ending in an image extension. The URL body excludes
+    // `?`/`#` so the required `.<ext>` stays anchored to the filename, then an
+    // optional `?query`/`#fragment` may follow (e.g. `…p.jpg?w=100&h=200`).
+    const reBare = new RegExp(`(?<![\\w./-])(https?:\\/\\/[^\\s<>"')\\]?#]+)(?:\\.${imageExt})(?:[?#][^\\s<>"')\\]]*)?(?![\\w-])`, 'g');
+
+    interface Found {
+      start: number;
+      end: number;
+      token: string;
+      kind: 'md' | 'wiki' | 'bare';
+    }
+
+    const found: Found[] = [];
+
+    const scan = (re: RegExp, kind: Found['kind']): void => {
+      re.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(value)) !== null) {
+        found.push({ start: m.index, end: m.index + m[0].length, token: m[0], kind });
+      }
+    };
+
+    // Scan all three forms on the ORIGINAL value (positions stay valid).
+    scan(reMd, 'md');
+    scan(reWiki, 'wiki');
+    scan(reBare, 'bare');
+
+    // A bare-URL match can sit inside a markdown-image match (`![x](https://…)`).
+    // Keep the enclosing markdown/wikilink match, drop the nested bare one.
+    const bareOnly = found.filter(f => f.kind === 'bare');
+    const nestedIn = (f: Found): boolean =>
+      found.some(o => o.kind !== 'bare' && o.start <= f.start && f.end <= o.end);
+    const keepBare = bareOnly.filter(f => !nestedIn(f));
+
+    const spans = found.filter(f => f.kind !== 'bare').concat(keepBare);
+    if (spans.length === 0) return;
+
+    // Rebuild the text minus every span, then register each image. Spans are
+    // sorted by start; because they never overlap after the bare-nesting
+    // filter, removing them left-to-right keeps positions consistent.
+    spans.sort((a, b) => a.start - b.start);
+    let cleaned = '';
+    let cursor = 0;
+    for (const span of spans) {
+      cleaned += value.slice(cursor, span.start);
+      // Wikilinks only when the target is an image file (audio embeds stay).
+      const keep = span.kind === 'wiki' && !this.isImageExt(span.token);
+      if (keep) {
+        cleaned += span.token; // non-image embeds (e.g. audio) stay in the text
+      } else {
+        this.addDetectedImage(span.token, span.kind);
+      }
+      cursor = span.end;
+    }
+    cleaned += value.slice(cursor);
+
+    // Rewrite the text and push the cursor to the end. The adapter reports
+    // this as a non-user edit, so onInputChanged won't re-enter this method.
+    this.input.setValue(cleaned);
+    this.refreshPendingImages();
+  }
+
+  /**
+   * Register a detected image token with the pending strip. `kind` tells us
+   * how to resolve it:
+   *   - 'md'   : markdown image — http(s) URL = remote, anything else = local vault path
+   *   - 'wiki' : wikilink embed — always a local vault file path
+   *   - 'bare' : bare image URL — always remote
+   * Dedupes by the resolved key (`r:<url>` / `l:<path>`), so pasting the same
+   * link twice yields a single thumbnail and both text occurrences are removed.
+   */
+  private addDetectedImage(token: string, kind: 'md' | 'wiki' | 'bare'): void {
+    let markdown: string;
+    let url: string;
+    let vaultPath: string | undefined;
+    let isRemote: boolean;
+
+    if (kind === 'md') {
+      const inner = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(token);
+      const target = inner ? inner[2] : '';
+      if (target.startsWith('http://') || target.startsWith('https://')) {
+        markdown = token;
+        url = target;
+        isRemote = true;
+      } else {
+        // Local vault path — validate it exists before showing a thumbnail.
+        const file = this.app.vault.getAbstractFileByPath(decodeURIComponent(target));
+        if (!(file instanceof TFile)) return;
+        markdown = token;
+        url = target;
+        vaultPath = file.path;
+        isRemote = false;
+      }
+    } else if (kind === 'wiki') {
+      const inner = /^!\[\[([^\]|#]+?)(?:\|.*?)?\]\]$/.exec(token);
+      const target = inner ? inner[1] : '';
+      const file = this.app.vault.getAbstractFileByPath(decodeURIComponent(target));
+      if (!(file instanceof TFile)) return;
+      markdown = token;
+      url = target;
+      vaultPath = file.path;
+      isRemote = false;
+    } else {
+      // Bare URL — always remote.
+      markdown = `![image](${token})`;
+      url = token;
+      isRemote = true;
+    }
+
+    // Locally-saved images carry a generated filename (timestamped, from
+    // github-image-uploader's generateImageFilename). Treat those as
+    // "newly saved this session" so removing the thumbnail also removes the
+    // vault file. Pre-existing images keep their file.
+    const deleteOnRemove = !isRemote && vaultPath !== undefined && this.isGeneratedImageName(vaultPath);
+
+    const key = isRemote ? `r:${url}` : `l:${vaultPath ?? url}`;
+    if (this.knownImageUrls.has(key)) return;
+    this.knownImageUrls.add(key);
+    this.pendingImages.push({ markdown, url, isRemote, vaultPath, deleteOnRemove });
+  }
+
+  /** Matches github-image-uploader's generated filename (timestamp + random). */
+  private isGeneratedImageName(path: string): boolean {
+    const name = path.split('/').pop() ?? '';
+    return /^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_[a-z0-9]{5}\.(?:png|jpe?g|gif|webp|svg|bmp)$/i.test(name);
+  }
+
+  /** True when a `![[…]]` token targets an image file (vs audio/other embeds). */
+  private isImageExt(token: string): boolean {
+    const inner = /^!\[\[([^\]|#]+?)(?:\|.*?)?\]\]$/.exec(token);
+    const path = inner ? inner[1] : '';
+    const extMatch = /\.[A-Za-z0-9]+$/.exec(path);
+    const ext = extMatch ? extMatch[0].slice(1).toLowerCase() : '';
+    return /^(?:png|jpe?g|gif|webp|svg|avif|bmp|ico)$/.test(ext);
+  }
+
+  /**
+   * Transcribe an audio blob via an OpenAI-compatible /audio/transcriptions
+   * endpoint. Builds the multipart/form-data body by hand because Obsidian's
+   * `requestUrl` has no multipart helper. Returns the plain-text transcript.
+   */
+  private async transcribeAudio(blob: Blob, prompt = ''): Promise<string> {
+    const s = this.plugin.settings;
+    if (!s.sttEnabled) return '';
+    const endpoint = s.sttEndpoint.trim();
+    const apiKey = s.sttApiKey.trim();
+    if (endpoint.length === 0 || apiKey.length === 0) return '';
+
+    const boundary = '----JPBoundary' + Math.floor(Math.random() * 1e9).toString(16);
+    const enc = new TextEncoder();
+    const parts: Uint8Array[] = [];
+
+    const field = (name: string, value: string) => {
+      parts.push(
+        enc.encode(
+          `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`,
+        ),
+      );
+    };
+    field('model', s.sttModel.trim() || 'whisper-1');
+    field('response_format', 'json');
+    const lang = s.sttLanguage.trim();
+    if (lang.length > 0) field('language', lang);
+    // Prior-segment context — improves cross-boundary word accuracy. Whisper
+    // and SenseVoice both honour the `prompt` field as a style/context hint.
+    const promptText = prompt.trim();
+    if (promptText.length > 0) field('prompt', promptText);
+
+    const fileBytes = new Uint8Array(await blob.arrayBuffer());
+    // Derive filename from the blob's mime so the endpoint sees a sensible ext.
+    const ext = blob.type.includes('mp4') ? 'm4a'
+      : blob.type.includes('wav') ? 'wav' : 'webm';
+    parts.push(
+      enc.encode(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="audio.${ext}"\r\nContent-Type: ${blob.type || 'audio/webm'}\r\n\r\n`,
+      ),
+    );
+    parts.push(fileBytes);
+    parts.push(enc.encode(`\r\n--${boundary}--\r\n`));
+
+    const total = parts.reduce((sum, p) => sum + p.length, 0);
+    const body = new Uint8Array(total);
+    let offset = 0;
+    for (const p of parts) {
+      body.set(p, offset);
+      offset += p.length;
+    }
+
+    const resp = await requestUrl({
+      url: endpoint,
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': `multipart/form-data; boundary=${boundary}`,
+      },
+      body: body.buffer,
+    });
+    const payload = resp.json as
+      | { text?: unknown; error?: { message?: unknown } | string }
+      | undefined;
+    if (typeof payload?.text === 'string') return payload.text;
+    // Some OpenAI-compatible providers return `{ error: … }` with a 200, or a
+    // shape we don't understand. Throw with the provider's message so callers
+    // can show it instead of silently producing an empty transcript.
+    const errField = payload?.error;
+    const errMessage =
+      typeof errField === 'string'
+        ? errField
+        : errField && typeof errField === 'object' && typeof errField.message === 'string'
+          ? errField.message
+          : 'Transcription response has no "text" field';
+    throw new Error(errMessage);
+  }
+
+  private refreshSubmitState() {
+    // A pending image alone makes the entry submittable (image-only entry).
+    const hasContent =
+      this.input.getValue().trim().length > 0 || this.pendingImages.length > 0;
+    this.submitBtn.toggleClass('jp-capture-submit--disabled', !hasContent);
+    this.submitBtn.disabled = this.submitting || !hasContent;
+  }
+
+  // ── Quick-tag picker ────────────────────────────────────────────────────
+
+  /** Re-render the preset-tag items inside the picker from settings. */
+  private buildTagPickerItems() {
+    this.tagPickerEl.empty();
+
+    // Header row: title + a close button that collapses the picker. The picker
+    // is a small popover; users expect an explicit way to dismiss it besides
+    // clicking elsewhere.
+    const header = this.tagPickerEl.createDiv({ cls: 'jp-tag-picker-header' });
+    header.createSpan({ cls: 'jp-tag-picker-title', text: t('capture.tagPickerTitle') });
+    const closeBtn = header.createEl('button', {
+      cls: 'jp-tag-picker-close',
+      attr: { 'aria-label': t('capture.tagPickerClose') },
+    });
+    setIcon(closeBtn, 'x');
+    closeBtn.addEventListener('click', (evt) => {
+      evt.stopPropagation();
+      this.toggleTagPicker();
+    });
+
+    // Skip empty entries — a tag the user typed then cleared shouldn't show
+    // as a blank row in the picker.
+    const tags = (this.plugin.settings.presetTags ?? []).filter(t => t.trim().length > 0);
+    if (tags.length === 0) {
+      this.tagPickerEl.createDiv({
+        cls: 'jp-tag-picker-empty',
+        text: t('capture.noPresetTags'),
+      });
+      return;
+    }
+    for (const rawTag of tags) {
+      // Same normalisation as togglePresetTag, so the selected highlight
+      // matches even when the setting value omits the leading #.
+      const tag = rawTag.startsWith('#') ? rawTag : `#${rawTag}`;
+      const item = this.tagPickerEl.createDiv({
+        cls: 'jp-tag-picker-item' + (this.selectedTags.includes(tag) ? ' is-selected' : ''),
+      });
+      const icon = item.createSpan({ cls: 'jp-tag-picker-item-icon' });
+      setIcon(icon, 'tag');
+      const text = item.createSpan({ cls: 'jp-tag-picker-item-text' });
+      text.setText(tag);
+      item.addEventListener('click', () => {
+        this.togglePresetTag(tag);
+      });
+    }
+  }
+
+  /** Toggle the picker's visibility; re-syncs items in case settings changed. */
+  private toggleTagPicker() {
+    this.tagPickerActive = !this.tagPickerActive;
+    if (this.tagPickerActive) {
+      // Rebuild so newly-added settings tags appear without reloading.
+      this.buildTagPickerItems();
+      this.tagPickerEl.show();
+      this.tagBtn.addClass('is-active');
+    } else {
+      this.tagPickerEl.hide();
+      this.tagBtn.removeClass('is-active');
+    }
+  }
+
+  /**
+   * Toggle a preset tag in/out of the selected set. Selected tags are shown
+   * as chips above the textarea (not in the text itself) and are prepended to
+   * the entry's text only at submit time — so the tag isn't editable while
+   * composing, and the textarea stays clean.
+   */
+  private togglePresetTag(rawTag: string) {
+    // Normalise to a valid hashtag token for stable identity.
+    const tag = rawTag.startsWith('#') ? rawTag : `#${rawTag}`;
+    const idx = this.selectedTags.indexOf(tag);
+    if (idx >= 0) {
+      this.selectedTags.splice(idx, 1);
+    } else {
+      this.selectedTags.push(tag);
+    }
+    this.refreshTagChips();
+    this.buildTagPickerItems();
+  }
+
+  /** Re-render the chips row above the textarea from `selectedTags`. */
+  private refreshTagChips() {
+    this.tagChipsRowEl.empty();
+    for (const tag of this.selectedTags) {
+      const chip = this.tagChipsRowEl.createDiv({ cls: 'jp-tag-chip' });
+      chip.createSpan({ cls: 'jp-tag-chip-text', text: tag });
+      // Remove button — clicking it deselects the tag.
+      const remove = chip.createEl('button', {
+        cls: 'jp-tag-chip-remove',
+        attr: { 'aria-label': t('capture.removeTag', { tag }) },
+      });
+      setIcon(remove, 'x');
+      remove.addEventListener('click', (evt) => {
+        evt.stopPropagation();
+        this.togglePresetTag(tag);
+      });
+    }
+  }
+
+  /**
+   * Reset the tag selection to the configured defaults (called after a
+   * successful submit). If `settings.defaultTags` is set, those tags come
+   * back automatically so the user doesn't re-select them every entry;
+   * otherwise the selection clears to nothing.
+   */
+  public resetSelectedTags() {
+    const defaults = (this.plugin.settings.defaultTags ?? []).filter(t => t.trim().length > 0);
+    this.selectedTags = defaults.map(t => (t.startsWith('#') ? t : `#${t}`));
+    this.refreshTagChips();
+  }
+
+  /**
+   * Confirm-then-clear the capture textarea. Any `![[*.m4a]]` audio embeds
+   * in the text are extracted and their files moved to Obsidian's trash
+   * (recoverable), matching the timeline's delete-with-audio behaviour.
+   * Image embeds are text-only cleared (no file deletion) — clearing is for
+   * discarding a draft, not housekeeping attachments.
+   */
+  private async confirmClearInput(value: string): Promise<void> {
+    const audioPaths = extractAudioEmbeds(value);
+    const modal = new Modal(this.app);
+    modal.titleEl.setText(t('capture.clearTitle'));
+    modal.contentEl.addClass('jp-clear-confirm');
+    modal.contentEl.createEl('p', {
+      cls: 'jp-clear-confirm-question',
+      text: audioPaths.length > 0
+        ? t('capture.clearConfirmWithAudio', { n: audioPaths.length })
+        : t('capture.clearConfirm'),
+    });
+    if (audioPaths.length > 0) {
+      const list = modal.contentEl.createEl('ul', { cls: 'jp-clear-confirm-list' });
+      for (const p of audioPaths) list.createEl('li', { text: p });
+    }
+    const actions = modal.contentEl.createDiv({ cls: 'jp-delete-confirm-actions' });
+    const cancelBtn = actions.createEl('button', { cls: 'jp-delete-confirm-cancel', text: t('common.cancel') });
+    cancelBtn.addEventListener('click', () => modal.close());
+    const confirmBtn = actions.createEl('button', {
+      cls: 'mod-warning jp-delete-confirm-confirm',
+      text: t('common.clear'),
+    });
+    confirmBtn.addEventListener('click', runAsync(async () => {
+      modal.close();
+      // Trash embedded audio files (recoverable via Obsidian trash).
+      let trashed = 0;
+      for (const path of audioPaths) {
+        const af = this.app.vault.getAbstractFileByPath(path);
+        if (!(af instanceof TFile)) continue;
+        try {
+          await this.app.fileManager.trashFile(af);
+          trashed++;
+        } catch (err) {
+          console.error(`[Journal Partner] trash audio failed: ${path}`, err);
+        }
+      }
+      this.input.clear();
+      // Clear pending images too — a cleared draft shouldn't carry them.
+      for (const img of this.pendingImages) {
+        if (img.previewUrl) URL.revokeObjectURL(img.previewUrl);
+      }
+      this.pendingImages = [];
+      this.knownImageUrls.clear();
+      this.refreshPendingImages();
+      this.refreshSubmitState();
+      new Notice(
+        audioPaths.length > 0
+          ? t('notice.clearedWithTrash', { trashed, total: audioPaths.length })
+          : t('notice.cleared'),
+      );
+    }));
+    window.setTimeout(() => cancelBtn.focus(), 0);
+    modal.open();
+  }
+
+  /**
+   * Runs after every change to the capture input (typing, paste, our own
+   * inserts). github-image-uploader / Obsidian may drop image links straight
+   * into the text — pull them into the pending strip so the two stay decoupled.
+   */
+  private onInputChanged(userEdit: boolean) {
+    if (userEdit) {
+      this.extractImageLinksFromText();
+      // Any manual edit invalidates the "roll again replaces it" range.
+      this.lastQuoteRange = null;
+      this.updateAutocompleteSuggestions();
+    } else {
+      this.hideAutocompletePopup();
+    }
+    this.refreshSubmitState();
+  }
+
   // ── Submit / write path ─────────────────────────────────────────────────
 
   private async handleSubmit(): Promise<void> {
+    if (this.disposed || this.isBusy()) return;
     const raw = this.input.getValue();
     // An entry needs text, a selected tag, or pending images — any one makes
     // it a valid entry (e.g. a pure image or a note that's just `#log/code`).
@@ -5302,6 +5388,7 @@ export class JournalCaptureView extends ItemView {
       return;
     }
 
+    this.submitting = true;
     this.submitBtn.disabled = true;
     this.submitBtn.addClass('jp-capture-submit--disabled');
     this.submitLabel.setText(t('capture.submitting'));
@@ -5341,7 +5428,7 @@ export class JournalCaptureView extends ItemView {
         undefined,
         imageMarkdowns,
       );
-      if (!ok) return;
+      if (!ok || this.disposed) return;
 
       this.input.clear();
       this.lastQuoteRange = null;
@@ -5354,25 +5441,16 @@ export class JournalCaptureView extends ItemView {
       this.knownImageUrls.clear();
       this.refreshPendingImages();
 
-      // vault.modify will catch-up the today section automatically; if
-      // today's section wasn't mounted (e.g. plugin just opened with no
-      // file), trigger a full rebuild so it appears at the top.
-      const todayDay = this.days.find(d =>
-        d.date.isSame(moment().startOf('day'), 'day'),
-      );
-      if (!todayDay) {
-        await this.fullRebuild();
-      }
-
-      // Scroll to top so user sees the new entry land
-      const scroller = this.containerEl.children[1] as HTMLElement;
-      scroller.scrollTo({ top: 0, behavior: 'smooth' });
+      await this.onSubmitted();
     } catch (err) {
       console.error('[Journal Partner] submit failed', err);
       new Notice(t('notice.writeFailed', { msg: err instanceof Error ? err.message : String(err) }));
     } finally {
-      this.submitLabel.setText('NOTE');
-      this.refreshSubmitState();
+      this.submitting = false;
+      if (!this.disposed) {
+        this.submitLabel.setText('NOTE');
+        this.refreshSubmitState();
+      }
     }
   }
 
