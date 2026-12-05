@@ -45,7 +45,7 @@ const { outputFiles } = await build({
   plugins: [{
     name: 'startup-host',
     setup(build) {
-      build.onResolve({ filter: /^(obsidian|obsidian-daily-notes-interface|\.\/capture-view|\.\/mention-suggest|\.\/floating-capture)$/ }, args => ({
+      build.onResolve({ filter: /^(obsidian|obsidian-daily-notes-interface|\.\/capture-view|\.\/mention-suggest)$/ }, args => ({
         path: args.path, namespace: 'startup-host',
       }));
       build.onLoad({ filter: /.*/, namespace: 'startup-host' }, args => {
@@ -54,7 +54,6 @@ const { outputFiles } = await build({
           export const JournalCaptureView = globalThis.__jpStartupViewTest.CaptureView;
         ` };
         if (args.path === './mention-suggest') return { contents: 'export class MentionSuggest {}' };
-        if (args.path === './floating-capture') return { contents: 'export class FloatingCapture { onload() {} onunload() {} sync() {} show() { return false; } }' };
         if (args.path === 'obsidian-daily-notes-interface') return { contents: `
           export const appHasDailyNotesPluginLoaded = () => false;
           export const createDailyNote = () => {};

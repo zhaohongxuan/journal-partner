@@ -54,7 +54,6 @@ import {
   getTimestampRanges,
 } from './section';
 import { CAPTURE_VIEW_TYPE, JournalCaptureView } from './capture-view';
-import { FloatingCapture } from './floating-capture';
 import { MentionSuggest } from './mention-suggest';
 import { HABIT_ICON_CHOICES, makeHabit } from './habits';
 import { clearQuoteMemo } from './quotes';
@@ -72,11 +71,8 @@ const forceUpdateEffect = StateEffect.define<null>();
 export default class JournalPartnerPlugin extends Plugin {
   settings: JournalPartnerSettings;
 
-  private floatingCapture!: FloatingCapture;
-
   async onload() {
     await this.loadSettings();
-    this.floatingCapture = this.addChild(new FloatingCapture(this));
     this.applyCSSVariables();
     this.registerEditorExtension(this.createEditorExtensions());
     // `@` file mentions in the capture box, same behaviour as `[[`.
@@ -108,11 +104,6 @@ export default class JournalPartnerPlugin extends Plugin {
       name: t('cmd.openSidebar'),
       callback: () => void this.activateCaptureView(),
     });
-    this.addCommand({
-      id: 'open-floating-capture',
-      name: t('float.command'),
-      callback: () => { void this.showFloatingCapture(); },
-    });
     this.addRibbonIcon('feather', 'Journal Partner', () => void this.activateCaptureView());
 
     // ── URL protocol handler (Path B: Action Button + Shortcuts) ──
@@ -134,26 +125,6 @@ export default class JournalPartnerPlugin extends Plugin {
         console.error('[Journal Partner] startup open failed', error);
         new Notice(t('notice.startupOpenFailed'));
       });
-  }
-
-  private async showFloatingCapture(): Promise<void> {
-    if (this.floatingCapture.show()) return;
-    const workspace = this.app.workspace;
-    let note = workspace.getLeavesOfType('markdown')[0];
-    if (!note && this.settings.floatingCaptureEnabled) {
-      const recent = workspace.getLastOpenFiles().map(path => this.app.vault.getAbstractFileByPath(path))
-        .find((file): file is TFile => file instanceof TFile && file.extension === 'md');
-      if (recent) {
-        note = workspace.getLeaf('tab');
-        await note.openFile(recent);
-      }
-    }
-    if (note && this.settings.floatingCaptureEnabled) {
-      await workspace.revealLeaf(note);
-      workspace.setActiveLeaf(note, { focus: true });
-      if (this.floatingCapture.show()) return;
-    }
-    new Notice(t('float.unavailable'));
   }
 
   async activateCaptureView(options: { startup?: boolean } = {}) {
@@ -301,10 +272,6 @@ export default class JournalPartnerPlugin extends Plugin {
    * as a routing key.
    */
   private async handleProtocol(params: ObsidianProtocolData): Promise<void> {
-    if (params.cmd === 'float') {
-      this.app.workspace.onLayoutReady(() => { void this.showFloatingCapture(); });
-      return;
-    }
     // ── cmd=record: open sidebar and immediately start recording ──────────
     if (params.cmd === 'record') {
       await this.activateCaptureView();
@@ -675,7 +642,6 @@ export default class JournalPartnerPlugin extends Plugin {
   async saveSettings() {
     await this.saveData(this.settings);
     this.syncMobileNavbar();
-    this.floatingCapture.sync();
     this.applyCSSVariables();
     this.refreshEditors();
     // Habit config and the quote-button toggle live in settings but are
@@ -1348,13 +1314,6 @@ class JournalPartnerSettingTab extends PluginSettingTab {
         }));
 
     new Setting(containerEl)
-      .setName(t('float.setting'))
-      .addToggle(toggle => toggle.setValue(this.plugin.settings.floatingCaptureEnabled).onChange(async enabled => {
-        this.plugin.settings.floatingCaptureEnabled = enabled;
-        await this.plugin.saveSettings();
-      }));
-
-    new Setting(containerEl)
       .setName(t('settings.hideMobileNavbar'))
       .setDesc(t('settings.hideMobileNavbarDesc'))
       .addToggle(toggle => toggle
@@ -1976,8 +1935,7 @@ class JournalPartnerSettingTab extends PluginSettingTab {
       cls: 'jp-settings-url-desc',
     });
 
-    const vaultUrl = `obsidian://journal-partner?vault=${encodeURIComponent(this.app.vault.getName())}`;
-    const urls = ['obsidian://journal-partner?cmd=record', `${vaultUrl}&cmd=float`];
+    const urls = ['obsidian://journal-partner?cmd=record'];
     for (const url of urls) {
       const row = urlSection.createDiv({ cls: 'jp-settings-url-row' });
       const code = row.createEl('code', { text: url, cls: 'jp-settings-url-code' });

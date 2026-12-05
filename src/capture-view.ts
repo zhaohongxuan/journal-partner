@@ -1118,8 +1118,6 @@ export class JournalCaptureView extends ItemView {
     }
     // Keep any other open capture views' hearts in sync.
     this.app.workspace.getLeavesOfType(CAPTURE_VIEW_TYPE).forEach(leaf => {
-      // A floating capture composer also uses this view type internally; it
-      // owns its own refresh path and must not be rebuilt as a sidebar pane.
       if (leaf.view instanceof JournalCaptureView) leaf.view.refreshFavoriteHearts();
     });
   }
