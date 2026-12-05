@@ -1935,15 +1935,13 @@ class JournalPartnerSettingTab extends PluginSettingTab {
       cls: 'jp-settings-url-desc',
     });
 
-    const urls = ['obsidian://journal-partner?cmd=record'];
-    for (const url of urls) {
-      const row = urlSection.createDiv({ cls: 'jp-settings-url-row' });
-      const code = row.createEl('code', { text: url, cls: 'jp-settings-url-code' });
-      code.setAttr('title', t('settings.urlCopy'));
-      code.addEventListener('click', () => {
-        void navigator.clipboard.writeText(url).then(() => new Notice(t('settings.urlCopied')));
-      });
-    }
+    const url = 'obsidian://journal-partner?cmd=record';
+    const row = urlSection.createDiv({ cls: 'jp-settings-url-row' });
+    const code = row.createEl('code', { text: url, cls: 'jp-settings-url-code' });
+    code.setAttr('title', t('settings.urlCopy'));
+    code.addEventListener('click', () => {
+      void navigator.clipboard.writeText(url).then(() => new Notice(t('settings.urlCopied')));
+    });
   }
 }
 

@@ -338,7 +338,7 @@ const EN: Dict = {
   'settings.wideLayout': 'Desktop workspace',
   'settings.wideLayoutDesc': 'On desktop, views at least 800px wide keep writing on the left and show habits, TODOs, a contribution heatmap, favorites and review as cards on the right. The floating dock is hidden. Off keeps the compact layout.',
   'settings.urlTitle': 'URL Scheme',
-  'settings.urlDesc': 'Use cmd=record to start recording. Callable from any browser / Shortcuts / automation: opens the sidebar and starts recording.',
+  'settings.urlDesc': 'Callable from any browser / Shortcuts / automation: opens the sidebar and starts recording.',
   'settings.resetShortcut': 'Restore default',
 
   // ── Input / capture UI ─────────────────────────────────────────────────
@@ -781,7 +781,7 @@ const ZH: Dict = {
   'settings.wideLayout': '桌面宽屏工作区',
   'settings.wideLayoutDesc': '桌面端视图宽度 ≥ 800px 时，左侧专注记录，右侧以卡片展示习惯、TODO、近期记录热力图、收藏与回顾，隐藏底部悬浮栏；关闭后保持紧凑布局。',
   'settings.urlTitle': 'URL Scheme',
-  'settings.urlDesc': 'cmd=record 用于开始录音。可在浏览器地址栏、快捷指令、自动化 App 等任意位置调用，自动打开侧边栏并开始录音。',
+  'settings.urlDesc': '可在浏览器地址栏、快捷指令、自动化 App 等任意位置调用，自动打开侧边栏并开始录音。',
   'settings.resetShortcut': '恢复默认',
 
   // ── Input / capture UI ─────────────────────────────────────────────────
