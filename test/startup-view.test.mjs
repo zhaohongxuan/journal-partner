@@ -10,6 +10,8 @@ class Plugin {
   constructor(app) { this.app = app; }
   async loadData() { return this.app.saved; }
   register(cleanup) { this.cleanups.push(cleanup); }
+  addChild(child) { child.load?.(); this.cleanups.push(() => child.unload?.()); return child; }
+  removeChild(child) { child.unload?.(); }
   registerEvent(ref) { if (ref && typeof ref.off === 'function') this.cleanups.push(() => ref.off()); }
   unload() { for (const cleanup of this.cleanups) cleanup(); }
   registerView(type, factory) { this.views.set(type, factory); }

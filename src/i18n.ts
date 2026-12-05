@@ -113,6 +113,8 @@ const EN: Dict = {
   'todo.edit': 'Edit task',
   'todo.save': 'Save task',
   'todo.cancel': 'Cancel editing',
+  'todo.delete': 'Delete task',
+  'todo.deleted': '🗑️ Task deleted',
   'settings.heading.todos': 'TODO',
   'settings.todoEnabled': 'Show TODO card',
   'settings.todoEnabledDesc': 'Show tasks for today or this week below the habit card. Checking a task updates its original daily note.',
@@ -132,10 +134,12 @@ const EN: Dict = {
 
   // ── Commands ───────────────────────────────────────────────────────────
   'cmd.openSidebar': 'Open Journal Partner sidebar',
+  'cmd.addSelectionToJournal': 'Add selection to Journal',
 
   // ── Notices ────────────────────────────────────────────────────────────
   'notice.dailyNotesRequired': 'Please enable Obsidian’s core "Daily Notes" plugin first',
   'notice.writeFailed': 'Write failed: {msg}',
+  'notice.selectionCaptured': '📝 Added to today’s Journal: {preview}{ellipsis}',
   'notice.protocolNeedText': 'Quick capture needs at least a text or audio parameter',
   'notice.recorded': '{tag} Recorded: {preview}{ellipsis}',
   'notice.timestampReadonly': '⏰ Timestamp cannot be modified',
@@ -557,6 +561,8 @@ const ZH: Dict = {
   'todo.edit': '编辑待办',
   'todo.save': '保存待办',
   'todo.cancel': '取消编辑',
+  'todo.delete': '删除待办',
+  'todo.deleted': '🗑️ 待办已删除',
   'settings.heading.todos': 'TODO',
   'settings.todoEnabled': '显示 TODO 卡片',
   'settings.todoEnabledDesc': '在习惯卡片下方查看今日或本周的待办。勾选待办会同步更新对应日期的日记。',
@@ -576,10 +582,12 @@ const ZH: Dict = {
 
   // ── Commands ───────────────────────────────────────────────────────────
   'cmd.openSidebar': '打开 Journal Partner 侧边栏',
+  'cmd.addSelectionToJournal': '将选中文字添加到 Journal',
 
   // ── Notices ────────────────────────────────────────────────────────────
   'notice.dailyNotesRequired': '请先启用 Obsidian 自带的「Daily Notes」核心插件',
   'notice.writeFailed': '写入失败：{msg}',
+  'notice.selectionCaptured': '📝 已添加到今日 Journal：{preview}{ellipsis}',
   'notice.protocolNeedText': 'Quick capture 至少需要 text 或 audio 参数之一',
   'notice.recorded': '{tag} 已记录：{preview}{ellipsis}',
   'notice.timestampReadonly': '⏰ 时间戳不可修改',

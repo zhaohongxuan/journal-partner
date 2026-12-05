@@ -5,6 +5,17 @@ All notable changes to **Journal Partner** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.29.0] — 2026-12-05
+
+### Added
+
+- TODO 卡片支持删除待办：每行条目在编辑按钮旁新增删除（×）按钮，悬停或聚焦时显示，触屏常显。删除会移除整条任务（时间线任务含多行续行），并遵循与勾选/编辑一致的安全校验，避免误删。
+- 笔记编辑器右键菜单新增「将选中文字添加到 Journal」：在正文选中文字后右键即可把该段内容作为一条带当前时间戳的条目写入今日日记的 `## Journal` 段，无需复制后手动添加。
+
+### Changed
+
+- 速记输入区（编辑器、标签、图片、录音、任务模式、草稿与提交生命周期）抽取为独立的 `CaptureComposer` 组件，速记页行为保持不变，便于复用。
+
 ## [2.28.0] — 2026-12-02
 
 ### Added

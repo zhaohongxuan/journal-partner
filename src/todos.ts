@@ -243,6 +243,48 @@ export function setDailyTodoText(
   return content.slice(0, offset) + firstLine + content.slice(offset + head.length);
 }
 
+/**
+ * Delete one parsed daily todo (planning or journal task) from `content`,
+ * removing the whole task line and, for journal entries, any immediately
+ * following continuation lines so multi-line tasks are removed atomically.
+ *
+ * The target is revalidated against a fresh parse (same guard as
+ * `setDailyTodoCompleted`): if the line moved, changed, or left its configured
+ * scope, this throws instead of touching an unrelated line. Returns the new
+ * content; deleting never leaves an orphaned blank line behind.
+ */
+export function deleteDailyTodo(
+  content: string,
+  todo: DailyTodo,
+  settings: DailyTodoSettings,
+): string {
+  const lines = sourceLines(content);
+  const current = parseDailyTodos(content, settings).find(candidate =>
+    candidate.lineIndex === todo.lineIndex
+    && candidate.sourceLine === todo.sourceLine
+    && candidate.source === todo.source);
+  if (!current) throw new Error('Daily task changed or is no longer in its configured section.');
+
+  const target = lines[current.lineIndex];
+  if (!target) throw new Error('Daily task changed or is no longer in its configured section.');
+
+  // Head line plus any continuation lines (journal entries may span several).
+  let endIndex = current.lineIndex + 1;
+  if (current.source === 'journal') {
+    while (endIndex < lines.length && /^\s+\S/.test(lines[endIndex].text)) endIndex++;
+  }
+
+  // Character span: from the head line's offset through the end of the last
+  // removed line, including its terminator so no blank line is left behind.
+  const startOffset = target.offset;
+  let endOffset = startOffset;
+  for (let i = current.lineIndex; i < endIndex; i++) {
+    const src = lines[i + 1];
+    endOffset = src ? src.offset : content.length;
+  }
+  return content.slice(0, startOffset) + content.slice(endOffset);
+}
+
 /** Parse tasks between full Markdown headings (normally ## Planning / ## Journal). */
 export function parsePlanningTodos(content: string, startHeading: string, endHeading: string): PlanningTodo[] {
   return parseLines(sourceLines(content), startHeading, endHeading);

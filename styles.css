@@ -317,6 +317,21 @@
 .jp-todo-edit-button:focus-visible { opacity: 1; outline: 2px solid var(--interactive-accent); outline-offset: 0; }
 .jp-todo-edit-button:disabled { cursor: wait; opacity: .4; }
 .jp-todo-row--editing .jp-todo-edit-button { display: none; }
+.jp-todo-delete-button {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 24px;
+  width: 24px; height: 24px; margin: 5px 0 0 2px; padding: 0; border: 0; border-radius: 5px;
+  box-shadow: none; outline: none; background: transparent; color: var(--text-faint); cursor: pointer;
+  opacity: 0; transition: opacity 120ms ease, color 120ms ease;
+}
+.jp-todo-delete-button svg { width: 13px; height: 13px; }
+.jp-todo-row:hover .jp-todo-delete-button,
+.jp-todo-row:focus-within .jp-todo-delete-button { opacity: 1; }
+.jp-todo-delete-button:hover,
+.jp-todo-delete-button:active { color: var(--text-error); background: transparent; box-shadow: none; }
+.jp-todo-delete-button:focus-visible { opacity: 1; outline: 2px solid var(--interactive-accent); outline-offset: 0; }
+.jp-todo-delete-button:disabled { cursor: wait; opacity: .4; }
+.jp-todo-row--editing .jp-todo-delete-button { display: none; }
+@media (hover: none) { .jp-todo-delete-button { opacity: 1; } }
 .jp-todo-edit-form { display: flex; align-items: flex-start; gap: 4px; }
 .jp-todo-edit-input {
   flex: 1; min-width: 0; min-height: 30px; max-height: 140px; resize: vertical;

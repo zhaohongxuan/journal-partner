@@ -232,3 +232,49 @@ test('renaming to identical text is a no-op and unsupported text is rejected bef
   // Only the first line of a multi-line submission is written.
   assert.equal(setText(source, todo, 'first\nsecond'), '## Journal\n- [ ] 08:00 first\n');
 });
+
+const del = (content, todo, overrides = {}) =>
+  T.deleteDailyTodo(content, todo, { ...defaults, ...overrides });
+
+test('deletes a single planning task line and leaves every surrounding byte intact', () => {
+  const content = '## Planning\n- [ ] keep me\n- [ ] delete me\n## Journal\n- 08:00 entry';
+  const target = parse(content).find(todo => todo.text === 'delete me');
+  assert.equal(del(content, target), '## Planning\n- [ ] keep me\n## Journal\n- 08:00 entry');
+});
+
+test('deletes a journal task with its continuation lines without leaving blank lines', () => {
+  const content = [
+    '## Journal', '- [ ] 08:00 first', '  continuation **bold**', '    - child',
+    '- [ ] 09:00 second', '- 10:00 memo',
+  ].join('\n');
+  const target = parse(content).find(todo => todo.timestamp === '08:00');
+  assert.equal(del(content, target), '## Journal\n- [ ] 09:00 second\n- 10:00 memo');
+});
+
+test('deletes a task on the final line with and without a trailing newline', () => {
+  const content = '## Planning\n- [ ] keep\n- [ ] last';
+  assert.equal(del(content, parse(content).find(todo => todo.text === 'last')),
+    '## Planning\n- [ ] keep\n');
+  const withNewline = '## Planning\n- [ ] keep\n- [ ] last\n';
+  assert.equal(del(withNewline, parse(withNewline).find(t => t.text === 'last')),
+    '## Planning\n- [ ] keep\n');
+});
+
+test('preserves CRLF when deleting', () => {
+  const content = '## Planning\r\n- [ ] a\r\n- [ ] b\r\n## Journal\r\n';
+  const target = parse(content).find(todo => todo.text === 'a');
+  assert.equal(del(content, target), '## Planning\r\n- [ ] b\r\n## Journal\r\n');
+});
+
+test('revalidates before deleting: rejects moved, edited, or out-of-scope tasks', () => {
+  const content = '## Journal\n- [ ] 08:00 original\n- [ ] 09:00 second';
+  const target = parse(content)[0];
+  for (const changed of [
+    content.replace('original', 'edited'),
+    content.replace('## Journal\n', '## Journal\ninserted\n'),
+    content.replace('## Journal', '## Other'),
+  ]) {
+    assert.throws(() => del(changed, target), /changed|section/);
+  }
+  assert.throws(() => del(content, { ...target, lineIndex: 99 }), /changed|section/);
+});
