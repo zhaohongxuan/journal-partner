@@ -2,10 +2,12 @@ import {
   App,
   ButtonComponent,
   DropdownComponent,
+  Editor,
   ExtraButtonComponent,
   FuzzySuggestModal,
   MarkdownPostProcessorContext,
   MarkdownView,
+  Menu,
   Notice,
   ObsidianProtocolData,
   Platform,
@@ -105,6 +107,23 @@ export default class JournalPartnerPlugin extends Plugin {
       callback: () => void this.activateCaptureView(),
     });
     this.addRibbonIcon('feather', 'Journal Partner', () => void this.activateCaptureView());
+
+    // ── Editor context menu: add selection to today's Journal ──
+    // Only shown when there is a non-empty text selection, so it does not
+    // clutter the menu during normal editing. Writes through the same
+    // `writeToTodayJournal` path used by the sidebar and URL protocol handler.
+    this.registerEvent(
+      this.app.workspace.on('editor-menu', (menu: Menu, editor: Editor) => {
+        const selection = editor.getSelection().trim();
+        if (selection.length === 0) return;
+        menu.addItem(item =>
+          item
+            .setTitle(t('cmd.addSelectionToJournal'))
+            .setIcon('feather')
+            .onClick(() => void this.addSelectionToJournal(selection)),
+        );
+      }),
+    );
 
     // ── URL protocol handler (Path B: Action Button + Shortcuts) ──
     // Registers obsidian://journal-partner so that an iOS Shortcut (or any
@@ -254,6 +273,20 @@ export default class JournalPartnerPlugin extends Plugin {
       new Notice(t('notice.writeFailed', { msg: err instanceof Error ? err.message : String(err) }));
       return false;
     }
+  }
+
+  /**
+   * Write a text selection (from the editor context menu) to today's journal.
+   * Shows a preview toast on success so the user gets immediate feedback that
+   * the entry landed in today's daily note.
+   */
+  private async addSelectionToJournal(text: string): Promise<void> {
+    const ok = await this.writeToTodayJournal(text);
+    if (!ok) return;
+    const previewSrc = text.trim().replace(/\s+/g, ' ');
+    const preview = previewSrc.slice(0, 20);
+    const ellip = previewSrc.length > 20 ? '…' : '';
+    new Notice(t('notice.selectionCaptured', { preview, ellipsis: ellip }));
   }
 
   /**

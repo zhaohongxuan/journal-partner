@@ -1,7 +1,7 @@
 import { App, Component, Editor, MarkdownRenderer, MarkdownView, Notice, TAbstractFile, TFile, moment, setIcon } from 'obsidian';
 import { appHasDailyNotesPluginLoaded, createDailyNote, getAllDailyNotes, getDailyNote } from 'obsidian-daily-notes-interface';
 import type { JournalPartnerSettings } from './section';
-import { addPlanningTodo, parseDailyTodos, DailyTodo, setDailyTodoCompleted, setDailyTodoText } from './todos';
+import { addPlanningTodo, parseDailyTodos, deleteDailyTodo, DailyTodo, setDailyTodoCompleted, setDailyTodoText } from './todos';
 import { t } from './i18n';
 
 /** Today’s or this week’s tasks, backed by their source daily notes. */
@@ -339,6 +339,15 @@ export class TodayTodos extends Component {
     edit.addEventListener('click', () => {
       if (!this.busy) this.toEdit(file, dateKey, todo, () => edit.focus());
     });
+    const del = row.createEl('button', {
+      cls: 'jp-todo-delete-button',
+      attr: { type: 'button', 'aria-label': t('todo.delete'), title: t('todo.delete') },
+    });
+    del.disabled = this.busy;
+    setIcon(del, 'x');
+    del.addEventListener('click', () => {
+      if (!this.busy) void this.deleteTodo(file, day, dateKey, todo);
+    });
     await MarkdownRenderer.render(this.app, todo.text || t('todo.untitled'), text, file.path, scope);
   }
 
@@ -527,6 +536,54 @@ export class TodayTodos extends Component {
       if (!this.closed) this.onTasksChanged();
     } catch (err) {
       console.error('[Journal Partner] updating today TODO failed', err);
+      new Notice(t('todo.writeFailed'));
+    } finally {
+      this.busy = false;
+      this.snapshot = '';
+      this.refreshNow();
+    }
+  }
+
+  /**
+   * Delete one task line from the daily note. Mirrors {@link setCompleted}:
+   * revalidates against a fresh parse inside the guarded updater, prefers the
+   * live editor buffer to preserve undo history, and falls back to atomic
+   * `vault.process()` when the note isn't open.
+   */
+  private async deleteTodo(
+    file: TFile, day: string, dateKey: string, todo: DailyTodo,
+  ): Promise<void> {
+    if (this.busy || this.closed || !this.settings().todoEnabled) return;
+    const settings = { ...this.settings(), todoIncludeTimelineTasks: this.includeTimelineTasks() };
+    this.busy = true;
+    this.el.querySelectorAll<HTMLInputElement>('.jp-todo-checkbox').forEach(el => { el.disabled = true; });
+    this.el.querySelectorAll<HTMLButtonElement>('.jp-todo-delete-button').forEach(el => { el.disabled = true; });
+    try {
+      // A page left open across midnight must never edit the wrong day.
+      if (day !== this.today() || getDailyNote(moment(dateKey, 'YYYY-MM-DD'), getAllDailyNotes())?.path !== file.path) {
+        throw new Error(t('todo.changed'));
+      }
+      const editor = this.findEditor(file);
+      if (editor) {
+        const content = editor.getValue();
+        const next = deleteDailyTodo(content, todo, settings);
+        if (next !== content) {
+          // Locate the single removed span via common prefix/suffix.
+          let start = 0;
+          while (start < next.length && next[start] === content[start]) start++;
+          let end = 0;
+          while (end < next.length && next[next.length - 1 - end] === content[content.length - 1 - end]) end++;
+          editor.replaceRange('', editor.offsetToPos(start), editor.offsetToPos(content.length - end));
+        }
+      } else {
+        await this.app.vault.process(file, content => deleteDailyTodo(content, todo, settings));
+      }
+      if (!this.closed) {
+        this.onTasksChanged();
+        new Notice(t('todo.deleted'));
+      }
+    } catch (err) {
+      console.error('[Journal Partner] deleting today TODO failed', err);
       new Notice(t('todo.writeFailed'));
     } finally {
       this.busy = false;
