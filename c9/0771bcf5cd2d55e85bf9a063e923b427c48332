@@ -1,0 +1,47 @@
+manifest.json
+  s_51dc590cc9836d::t_1236a9810218a2 4
+CHANGELOG.md
+  s_51dc590cc9836d::t_b9fa8b795f1ee0 8-14
+test/today-todos.test.mjs
+  s_51dc590cc9836d::t_da275e83914f5d 723-764
+src/habits.ts
+  s_51dc590cc9836d::t_179ef11a7f98a6 132-147
+src/section.ts
+  s_51dc590cc9836d::t_179ef11a7f98a6 103-104,176-177
+src/i18n.ts
+  s_51dc590cc9836d::t_179ef11a7f98a6 370-373,453-454,823-826,906-907
+src/today-todos.ts
+  s_51dc590cc9836d::t_ef8e9642415497 30-31
+  s_51dc590cc9836d::t_1857be2eb9ea64 117-127
+  s_51dc590cc9836d::t_8d4d5398717c3e 254-261
+src/capture-view.ts
+  s_51dc590cc9836d::t_98b70472148228 1623-1625
+  s_51dc590cc9836d::t_dd3c2197b0a258 411-412
+  s_51dc590cc9836d::t_6bec23089ce1b0 1642,1645-1669
+  s_51dc590cc9836d::t_62cf68bf6d16ed 1472-1502,1506
+  s_51dc590cc9836d::t_fd9244f91a187f 92
+  s_51dc590cc9836d::t_4c510bce17bbae 248-256
+  s_51dc590cc9836d::t_44a1dc8fe49eba 1411,1418-1429
+src/main.ts
+  s_51dc590cc9836d::t_179ef11a7f98a6 1830-1840
+test/habits.test.mjs
+  s_51dc590cc9836d::t_9c1a502abef8a1 1-31
+package.json
+  s_51dc590cc9836d::t_3bbd2244c60dcd 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.51-trip",
+  "base_commit_sha": "c90771bcf5cd2d55e85bf9a063e923b427c48332",
+  "prompts": {},
+  "sessions": {
+    "s_51dc590cc9836d": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-236c8210-525d-4a64-8944-c4085d3ea1ef",
+        "model": "ada/claude-MiniMax-M4[1M]"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}
