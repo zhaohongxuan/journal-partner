@@ -100,6 +100,8 @@ export interface JournalPartnerSettings {
   quoteTemplate: string;
   /** Show the habit check-in card without changing configured habits or entries. */
   habitsEnabled: boolean;
+  /** Fold the habit card away once every habit is checked in today. */
+  habitAutoHideWhenDone: boolean;
   /** Show today's planning tasks below the habit card. */
   todoEnabled: boolean;
   /** Full Markdown headings delimiting the planning task range. */
@@ -171,6 +173,8 @@ export const DEFAULT_SETTINGS: JournalPartnerSettings = {
   // Habits are opt-in — with none configured the module stays hidden. Each
   // habit carries its own optional check-in tag.
   habitsEnabled: true,
+  // Off by default: hiding a card the user is used to seeing is opt-in.
+  habitAutoHideWhenDone: false,
   habits: [],
   // Off by default: writing to a daily note's frontmatter is opt-in.
   habitMirrorFrontmatter: false,

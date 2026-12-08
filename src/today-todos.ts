@@ -27,6 +27,8 @@ export class TodayTodos extends Component {
   private defaultTimelineTasksVisibility: boolean | undefined;
   private renderScope: Component | null = null;
   private editing: { file: TFile; dateKey: string; lineIndex: number; open: () => void } | null = null;
+  /** Toolbar quick toggle: false folds the whole card away without touching settings. */
+  private cardVisible = true;
 
   constructor(
     private readonly app: App,
@@ -110,6 +112,17 @@ export class TodayTodos extends Component {
     if (this.timer !== null) window.clearTimeout(this.timer);
     this.timer = null;
     void this.render(++this.generation);
+  }
+
+  /**
+   * Show or hide the whole card from outside (the timeline toolbar's quick
+   * toggle). A hidden card reads nothing and keeps its own visibility
+   * overrides, so showing it again restores exactly what the user had.
+   */
+  setCardVisible(visible: boolean): void {
+    if (this.closed || this.cardVisible === visible) return;
+    this.cardVisible = visible;
+    this.refreshNow();
   }
 
   private today(): string {
@@ -233,6 +246,14 @@ export class TodayTodos extends Component {
     if (!settings.todoEnabled) {
       this.completedVisibility = null;
       this.timelineTasksVisibility = null;
+      this.snapshot = '';
+      this.clearRenderedContent();
+      this.el.hide();
+      return;
+    }
+    if (!this.cardVisible) {
+      // Force a repaint on the next show: the content is gone but the
+      // snapshot would otherwise still match the unchanged note.
       this.snapshot = '';
       this.clearRenderedContent();
       this.el.hide();

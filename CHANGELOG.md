@@ -5,6 +5,13 @@ All notable changes to **Journal Partner** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.30.0] — 2026-12-09
+
+### Added
+
+- 时间线工具栏新增两个快捷开关：🔥 收起/展开习惯卡片，📋 收起/展开今日 TODO 卡片。开关只作用于当前视图，不修改设置；TODO 收起时不读取日记，再展开时保留卡片上「已完成 / 时间线任务」的临时选择。习惯模块关闭或没有习惯时 🔥 不显示，TODO 模块关闭时 📋 不显示。
+- 新增设置「全部习惯完成后自动隐藏」（默认关闭）：今天的习惯全部打卡后自动收起习惯卡片，有习惯未完成或跨天时自动恢复；此时仍可用工具栏的 🔥 手动显示，手动选择优先于自动隐藏。
+
 ## [2.29.0] — 2026-12-05
 
 ### Added
