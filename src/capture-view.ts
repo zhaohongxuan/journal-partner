@@ -89,6 +89,7 @@ import {
   habitTaskPayload,
   isHabitDone,
   isHabitUsable,
+  resolveHabitCardVisibility,
 } from './habits';
 import {
   formatDate,
@@ -244,6 +245,15 @@ export class JournalCaptureView extends ItemView {
   /** Today's planning tasks, below the habit card. */
   private todayTodos: TodayTodos | null = null;
 
+  // Toolbar quick toggles for the two planning cards (view-local, not settings).
+  private habitToggleBtn: HTMLButtonElement | null = null;
+  private todoToggleBtn: HTMLButtonElement | null = null;
+  /** null = follow the auto-hide setting; a boolean is an explicit click. */
+  private habitVisibility: boolean | null = null;
+  /** What the habit icon currently reflects — the card's real visibility. */
+  private habitCardVisible = false;
+  private todoVisibility = true;
+
   // Habit check-in module
   private habitBarEl!: HTMLElement;
   private habitRefreshTimer: number | null = null;
@@ -398,6 +408,8 @@ export class JournalCaptureView extends ItemView {
       }
       this.scheduleHabitRefresh();
     }));
+    // Keep the toolbar's choice if this view is rebuilt in place.
+    this.todayTodos.setCardVisible(this.todoVisibility);
     this.buildTimeline(this.capturePaneEl);
 
     // Stats pane (hidden initially; built lazily on first switch)
@@ -1396,13 +1408,25 @@ export class JournalCaptureView extends ItemView {
     this.habitBarEl.empty();
     if (!this.plugin.settings.habitsEnabled || habits.length === 0) {
       this.habitBarEl.hide();
+      this.updateHabitToggle(false, false);
       return;
     }
-    this.habitBarEl.show();
 
     const entries = await this.readTodayEntries();
 
     const allDone = habits.every(habit => isHabitDone(entries, habit));
+    const visible = resolveHabitCardVisibility(
+      this.habitVisibility,
+      this.plugin.settings.habitAutoHideWhenDone,
+      allDone,
+    );
+    this.updateHabitToggle(true, visible);
+    if (!visible) {
+      this.habitBarEl.hide();
+      return;
+    }
+    this.habitBarEl.show();
+
     const header = this.habitBarEl.createDiv({ cls: 'jp-habit-header' });
     header.createDiv({ cls: 'jp-habit-title', text: t('habit.today') });
     const progress = header.createDiv({
@@ -1445,9 +1469,41 @@ export class JournalCaptureView extends ItemView {
     }, 150);
   }
 
+  /**
+   * Mirror the habit card's real visibility onto its toolbar icon. The icon is
+   * hidden when there is nothing to toggle (module off, or no habits), but
+   * stays available while the card is only folded away by auto-hide.
+   */
+  private updateHabitToggle(available: boolean, visible: boolean): void {
+    const btn = this.habitToggleBtn;
+    if (!btn) return;
+    this.habitCardVisible = visible;
+    if (available) btn.show();
+    else btn.hide();
+    const label = t(visible ? 'capture.hideHabits' : 'capture.showHabits');
+    btn.setAttr('aria-label', label);
+    btn.setAttr('title', label);
+    btn.setAttr('aria-pressed', String(visible));
+    btn.toggleClass('is-active', visible);
+  }
+
+  /** Mirror the TODO card's quick-toggle state; hidden while the module is off. */
+  private updateTodoToggle(): void {
+    const btn = this.todoToggleBtn;
+    if (!btn) return;
+    if (this.plugin.settings.todoEnabled) btn.show();
+    else btn.hide();
+    const label = t(this.todoVisibility ? 'capture.hideTodos' : 'capture.showTodos');
+    btn.setAttr('aria-label', label);
+    btn.setAttr('title', label);
+    btn.setAttr('aria-pressed', String(this.todoVisibility));
+    btn.toggleClass('is-active', this.todoVisibility);
+  }
+
   /** Apply TODO settings without rebuilding the input or losing its draft. */
   public refreshTodayTodosNow(): void {
     this.todayTodos?.refreshNow();
+    this.updateTodoToggle();
     if (this.timelineEl) this.applyEntryFilter();
   }
 
@@ -1564,8 +1620,9 @@ export class JournalCaptureView extends ItemView {
 
   /**
    * Toolbar pinned (with the input card) above the timeline stream. Left: a
-   * label identifying the stream. Right: search + random-review tab switches
-   * and a filter dropdown (all entries / only tasks / only memos).
+   * label identifying the stream. Right: quick toggles for the habit and TODO
+   * cards, search + random-review tab switches and a filter dropdown (all
+   * entries / only tasks / only memos).
    */
   private buildTimelineToolbar(root: HTMLElement) {
     const bar = root.createDiv({ cls: 'jp-timeline-toolbar' });
@@ -1582,8 +1639,34 @@ export class JournalCaptureView extends ItemView {
 
     bar.createDiv({ cls: 'jp-timeline-toolbar-spacer' });
 
-    // Right — action group: search + random-review + filter
+    // Right — action group: planning cards + search + random-review + filter
     const actions = bar.createDiv({ cls: 'jp-timeline-toolbar-actions' });
+
+    // Planning cards — quick show/hide for the habit and TODO cards. Hidden
+    // until the habit module reports that it has something to toggle.
+    this.habitToggleBtn = actions.createEl('button', {
+      cls: 'jp-timeline-toolbar-btn jp-timeline-habit-toggle',
+      attr: { type: 'button' },
+    });
+    setIcon(this.habitToggleBtn, 'flame');
+    this.habitToggleBtn.addEventListener('click', () => {
+      // An explicit click wins over auto-hide until the view is reopened.
+      this.habitVisibility = !this.habitCardVisible;
+      void this.renderHabitBar();
+    });
+    this.updateHabitToggle(false, false);
+
+    this.todoToggleBtn = actions.createEl('button', {
+      cls: 'jp-timeline-toolbar-btn jp-timeline-todo-toggle',
+      attr: { type: 'button' },
+    });
+    setIcon(this.todoToggleBtn, 'list-todo');
+    this.todoToggleBtn.addEventListener('click', () => {
+      this.todoVisibility = !this.todoVisibility;
+      this.todayTodos?.setCardVisible(this.todoVisibility);
+      this.updateTodoToggle();
+    });
+    this.updateTodoToggle();
 
     // 搜索日记 — toggles inline search mode
     this.searchTabBtn = actions.createEl('button', {

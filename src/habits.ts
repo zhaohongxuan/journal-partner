@@ -129,6 +129,22 @@ export function habitProgress(entries: JournalEntry[], habits: HabitConfig[]): s
   return `${done}/${total}`;
 }
 
+/**
+ * Should the habit card be visible?
+ *
+ * `choice` is the toolbar quick toggle for the current view: an explicit click
+ * always wins, so the card can be brought back even when everything is done.
+ * Without one, the auto-hide setting folds the card away once every habit is
+ * checked in.
+ */
+export function resolveHabitCardVisibility(
+  choice: boolean | null,
+  autoHideWhenDone: boolean,
+  allDone: boolean,
+): boolean {
+  return choice ?? !(autoHideWhenDone && allDone);
+}
+
 /** Sanity check used by the settings tab: a valid label is required. */
 export function isHabitUsable(habit: HabitConfig): boolean {
   return habit.label.trim().length > 0;

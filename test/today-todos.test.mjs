@@ -720,3 +720,45 @@ test('editing a weekly row updates the task text in its own daily note', async t
   assert.equal(f.contents.get('daily/2026-11-09.md'), '## Planning\n- [ ] monday renamed\n## Journal');
   assert.equal(f.contents.get('daily/2026-11-11.md'), '## Planning\n- [ ] wednesday task\n## Journal');
 });
+
+test('the toolbar quick toggle hides the card without reading and repaints on show', async t => {
+  const f = fixture(t, note);
+  f.component.load(); await settle();
+  assert.equal(f.state.reads, 1);
+  f.component.setCardVisible(false); await settle();
+  assert.equal(f.root().hidden, true);
+  assert.equal(f.boxes().length, 0);
+  assert.equal(f.state.reads, 1, 'a hidden card reads nothing');
+  // A change made while the card is folded away must still show up afterwards.
+  f.state.disk = note.replace('first', 'second');
+  f.component.setCardVisible(true); await settle();
+  assert.equal(f.root().hidden, false);
+  assert.deepEqual(f.boxes().map(box => box.attr['aria-label']), ['second']);
+  assert.equal(f.state.reads, 2);
+});
+
+test('hiding keeps the card-local visibility overrides and a repeated call is a no-op', async t => {
+  const f = fixture(t, note);
+  f.component.load(); await settle();
+  f.parent.querySelectorAll('.jp-todo-visibility-toggle')[0].dispatch('click'); await settle();
+  assert.equal(f.boxes().length, 2);
+  const reads = f.state.reads;
+  f.component.setCardVisible(true); await settle();
+  assert.equal(f.state.reads, reads, 'an unchanged toggle does not re-render');
+  f.component.setCardVisible(false); await settle();
+  f.component.setCardVisible(true); await settle();
+  assert.equal(f.boxes().length, 2);
+  assert.equal(f.parent.querySelectorAll('.jp-todo-visibility-toggle')[0].attr['aria-pressed'], 'true');
+});
+
+test('the quick toggle cannot revive an unloaded component', async t => {
+  const f = fixture(t, note);
+  f.component.load(); await settle();
+  f.component.unload();
+  f.component.setCardVisible(false);
+  f.component.setCardVisible(true);
+  await settle();
+  assert.equal(f.parent.children.length, 0);
+  assert.equal(f.boxes().length, 0);
+  assert.equal(f.timers.size, 0);
+});

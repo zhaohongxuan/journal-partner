@@ -1827,6 +1827,18 @@ class JournalPartnerSettingTab extends PluginSettingTab {
       containerEl.createEl('p', { cls: 'jp-stt-guide', text: t('settings.habitsDesc') });
 
       new Setting(containerEl)
+        .setName(t('settings.habitAutoHideWhenDone'))
+        .setDesc(t('settings.habitAutoHideWhenDoneDesc'))
+        .addToggle(toggle =>
+          toggle
+            .setValue(this.plugin.settings.habitAutoHideWhenDone)
+            .onChange(async value => {
+              this.plugin.settings.habitAutoHideWhenDone = value;
+              await this.plugin.saveSettings();
+            }),
+        );
+
+      new Setting(containerEl)
         .setName(t('settings.habitMirrorFrontmatter'))
         .setDesc(t('settings.habitMirrorFrontmatterDesc'))
         .addToggle(toggle =>
