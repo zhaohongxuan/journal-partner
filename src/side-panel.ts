@@ -15,7 +15,8 @@
 import { moment, setIcon } from 'obsidian';
 import type { Moment } from 'moment';
 
-import type { FavoriteEntry, JournalEntry } from './section';
+import { extractTags, type FavoriteEntry, type JournalEntry } from './section';
+import { favoriteHue, favoriteKey } from './favorites-board';
 import { getHeatmapLevel, type AllTimeStats, type YearStats } from './stats';
 import { formatDate, t } from './i18n';
 
@@ -29,9 +30,15 @@ export interface SidePanelData {
   /** Newest favorited first; the panel shows the head of the list. */
   favorites: FavoriteEntry[];
   random: { date: Moment; entry: JournalEntry } | null;
+  /** Where the random card draws from. */
+  randomSource?: RandomSource;
+  /** Whether the random note is currently favorited. */
+  randomIsFavorite?: boolean;
   /** True while the first stats load / random pick is still in flight. */
   loading: boolean;
 }
+
+export type RandomSource = 'all' | 'favorites';
 
 export interface SidePanelHandlers {
   openStats(): void;
@@ -39,10 +46,11 @@ export interface SidePanelHandlers {
   openReview(): void;
   openDate(date: Moment): void;
   reroll(): void;
+  setRandomSource?(source: RandomSource): void;
 }
 
 /** How many favorites the preview shows before "all favorites". */
-const FAVORITE_PREVIEW_COUNT = 3;
+export const FAVORITE_PREVIEW_COUNT = 4;
 
 export function createSidePanel(root: HTMLElement): HTMLElement {
   return root.createDiv({ cls: 'jp-side-panel' });
@@ -175,33 +183,41 @@ function renderFavoritesCard(
   data: SidePanelData,
   handlers: SidePanelHandlers,
 ): void {
+  const total = data.favorites.length;
   const card = makeCard(parent, 'heart', t('tab.favorites'), {
-    label: t('side.allFavorites'),
+    label: total > 0 ? t('side.allFavoritesCount', { count: total }) : t('side.allFavorites'),
     onClick: () => handlers.openFavorites(),
   });
 
-  if (data.favorites.length === 0) {
+  if (total === 0) {
     makeEmpty(card, t('side.favEmpty'));
     return;
   }
 
+  // Mini reading cards: each keeps the tint it has on the favorites page.
+  const list = card.createDiv({ cls: 'jp-side-favs' });
   for (const fav of data.favorites.slice(0, FAVORITE_PREVIEW_COUNT)) {
-    const row = card.createDiv({ cls: 'jp-side-fav' });
-    row.setAttr('aria-label', t('side.openDay'));
-    row.setAttr('title', t('side.openDay'));
-
-    const heartEl = row.createSpan({ cls: 'jp-side-fav-heart' });
-    setIcon(heartEl, 'heart');
-
-    const body = row.createDiv({ cls: 'jp-side-fav-body' });
-    body.createDiv({ cls: 'jp-side-fav-text', text: fav.text });
-    body.createDiv({
-      cls: 'jp-side-fav-date',
-      text: `${formatDate(moment(fav.date, 'YYYY-MM-DD'))} ${fav.timestamp}`,
+    const date = moment(fav.date, 'YYYY-MM-DD');
+    const row = list.createEl('button', {
+      cls: 'jp-side-fav',
+      attr: { type: 'button', 'aria-label': t('side.openDay'), title: t('side.openDay') },
     });
-
-    row.addEventListener('click', () => handlers.openDate(moment(fav.date, 'YYYY-MM-DD')));
+    row.style?.setProperty?.('--jp-fav-hue', String(favoriteHue(favoriteKey(fav))));
+    row.createDiv({ cls: 'jp-side-fav-text', text: stripTags(fav.text) || fav.text });
+    const meta = row.createDiv({ cls: 'jp-side-fav-meta' });
+    meta.createSpan({ cls: 'jp-side-fav-date', text: `${formatDate(date)} ${fav.timestamp}` });
+    const tags = extractTags(fav.text).slice(0, 2);
+    for (const tag of tags) meta.createSpan({ cls: 'jp-side-fav-tag', text: `#${tag}` });
+    row.addEventListener('click', () => handlers.openDate(date));
   }
+}
+
+/** Card previews show tags as chips, so drop them from the clamped text. */
+function stripTags(text: string): string {
+  return text
+    .replace(/(^|\s)#[\p{L}\p{N}_/-]+/gu, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
 }
 
 // ── Random note ────────────────────────────────────────────────────────────
@@ -216,17 +232,38 @@ function renderRandomCard(
     onClick: () => handlers.openReview(),
   });
 
+  const source = data.randomSource ?? 'all';
+  if (handlers.setRandomSource) {
+    const seg = card.createDiv({ cls: 'jp-side-seg', attr: { role: 'radiogroup', 'aria-label': t('side.randomSource') } });
+    for (const [value, label] of [['all', t('side.randomAll')], ['favorites', t('tab.favorites')]] as const) {
+      const active = source === value;
+      const btn = seg.createEl('button', {
+        cls: `jp-side-seg-btn${active ? ' is-active' : ''}`,
+        text: label,
+        attr: { type: 'button', role: 'radio', 'aria-checked': String(active) },
+      });
+      btn.addEventListener('click', evt => {
+        evt.stopPropagation();
+        if (!active) handlers.setRandomSource?.(value);
+      });
+    }
+  }
+
   if (!data.random) {
-    makeEmpty(card, data.loading ? t('stats.loading') : t('side.randomEmpty'));
+    makeEmpty(card, data.loading
+      ? t('stats.loading')
+      : source === 'favorites' ? t('side.randomFavEmpty') : t('side.randomEmpty'));
     return;
   }
 
   const { date, entry } = data.random;
   const body = card.createDiv({ cls: 'jp-side-random' });
-  body.createDiv({
-    cls: 'jp-side-random-date',
-    text: `${formatDate(date)} ${entry.timestamp}`,
-  });
+  const head = body.createDiv({ cls: 'jp-side-random-date' });
+  head.createSpan({ text: `${formatDate(date)} ${entry.timestamp}` });
+  if (data.randomIsFavorite) {
+    const heart = head.createSpan({ cls: 'jp-side-random-fav', attr: { 'aria-label': t('favorites.remove') } });
+    setIcon(heart, 'heart');
+  }
   body.createDiv({ cls: 'jp-side-random-text', text: entry.text });
   body.addEventListener('click', () => handlers.openDate(date));
 

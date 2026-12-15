@@ -56,7 +56,6 @@ import {
 import { getTimestampFormats, getTimestampPattern } from './time-format';
 
 import {
-  FavoriteEntry,
   HabitConfig,
   JournalEntry,
   JournalPartnerSettings,
@@ -97,6 +96,8 @@ import {
   type RailTag,
 } from './rail';
 import { parseViewState, type CaptureViewState } from './view-state';
+import { FavoritesBoard, favoriteKey, type FavoriteCard } from './favorites-board';
+import type { RandomSource } from './side-panel';
 import type JournalPartnerPlugin from './main';
 import {
   formatQuoteInsertion,
@@ -117,7 +118,6 @@ import {
   monthLabel,
   timelineDayHeading,
   t,
-  weekdayShort,
 } from './i18n';
 
 export const CAPTURE_VIEW_TYPE = 'journal-partner-capture-view';
@@ -331,6 +331,10 @@ export class JournalCaptureView extends ItemView {
   /** The random note currently pinned in the panel; only re-roll replaces it. */
   private randomPick: { date: moment.Moment; filePath: string; entry: JournalEntry } | null = null;
   private randomPickLoading = false;
+  /** The favorites page, while the timeline is in `favorites` mode. */
+  private favoritesBoard: FavoritesBoard | null = null;
+  /** Bumped per favorites load so a slow reconcile cannot paint over a newer one. */
+  private favoritesVersion = 0;
   private sidePanelRendering = false;
 
   // Cached state
@@ -1099,6 +1103,9 @@ export class JournalCaptureView extends ItemView {
         yearStats: this.allYearStats,
         favorites: [...this.plugin.settings.favorites].sort((a, b) => b.favoritedAt - a.favoritedAt),
         random: this.randomPick,
+        randomSource: this.plugin.settings.randomSource,
+        randomIsFavorite: !!this.randomPick
+          && this.isFavorite(this.randomPick.filePath, this.randomPick.entry.lineIndex),
         loading,
       },
       {
@@ -1110,6 +1117,7 @@ export class JournalCaptureView extends ItemView {
         },
         openDate: date => this.showDate(date),
         reroll: () => void this.rerollRandomPick(),
+        setRandomSource: source => void this.setRandomSource(source),
       },
     );
     // The calendar's dots come from the same stats the panel just painted.
@@ -1126,6 +1134,17 @@ export class JournalCaptureView extends ItemView {
   }
 
   private async rerollRandomPick(): Promise<void> {
+    await this.refreshRandomPick(true);
+    this.paintSidePanel(false);
+  }
+
+  private async setRandomSource(source: RandomSource): Promise<void> {
+    if (this.plugin.settings.randomSource === source) return;
+    this.plugin.settings.randomSource = source;
+    // saveSettings repaints every open view's panel; draw the new source first.
+    this.randomPick = null;
+    this.paintSidePanel(true);
+    await this.plugin.saveSettings();
     await this.refreshRandomPick(true);
     this.paintSidePanel(false);
   }
@@ -1205,34 +1224,55 @@ export class JournalCaptureView extends ItemView {
    * Pin one random past entry in the panel.
    *
    * The pick is cached until the user re-rolls, otherwise every unrelated
-   * repaint would shuffle the card under them. Candidate days come from the
-   * stats map when it's warm (no extra scan); otherwise we probe random notes
-   * like the "Random Review" tab does.
+   * repaint would shuffle the card under them. With the "favorites" source the
+   * pick comes from the favorites list (no file read); otherwise candidate days
+   * come from the stats map when it's warm, or from probing random notes like
+   * the "Random Review" tab does. A re-roll avoids repeating the current pick.
    */
   private async refreshRandomPick(force: boolean): Promise<void> {
     if (this.randomPickLoading) return;
     if (this.randomPick && !force) return;
 
     this.randomPickLoading = true;
+    const previous = this.randomPick;
+    const isPrevious = (filePath: string, lineIndex: number) =>
+      !!previous && previous.filePath === filePath && previous.entry.lineIndex === lineIndex;
     try {
+      if (this.plugin.settings.randomSource === 'favorites') {
+        const favs = this.plugin.settings.favorites;
+        const pool = favs.length > 1 ? favs.filter(f => !isPrevious(f.filePath, f.lineIndex)) : favs;
+        const fav = pool[Math.floor(Math.random() * pool.length)];
+        this.randomPick = fav
+          ? {
+            date: moment(fav.date, 'YYYY-MM-DD'),
+            filePath: fav.filePath,
+            entry: { timestamp: fav.timestamp, text: fav.text, lineIndex: fav.lineIndex },
+          }
+          : null;
+        return;
+      }
+
       const today = moment().startOf('day');
       const notes = getAllDailyNotes();
 
+      // Past days that have something written, per the stats already in memory.
       const candidates: string[] = [];
       for (const ys of this.allYearStats.values()) {
         for (const [key, ds] of ys.dailyMap) {
-          if (ds.entryCount > 0 || ds.wordCount > 0) candidates.push(key);
+          if ((ds.entryCount > 0 || ds.wordCount > 0) && key < today.format('YYYY-MM-DD')) candidates.push(key);
         }
       }
 
-      const attempts = 6;
+      const attempts = 8;
       for (let i = 0; i < attempts; i++) {
         let file: TFile | null = null;
-        let key = '';
+        let date: moment.Moment | null = null;
 
         if (candidates.length > 0) {
-          key = candidates[Math.floor(Math.random() * candidates.length)];
-          const candidateFile = notes[key];
+          date = moment(candidates[Math.floor(Math.random() * candidates.length)], 'YYYY-MM-DD');
+          // getAllDailyNotes() is keyed by a UID (`day-<ISO time>`), not by
+          // `YYYY-MM-DD`; look the note up the way the library expects.
+          const candidateFile = getDailyNote(date, notes);
           if (candidateFile instanceof TFile) file = candidateFile;
         } else {
           const past = Object.values(notes).filter((f): f is TFile => {
@@ -1242,23 +1282,22 @@ export class JournalCaptureView extends ItemView {
           });
           if (past.length === 0) break;
           file = past[Math.floor(Math.random() * past.length)];
-          const d = getDateFromFile(file, 'day');
-          if (!d) continue;
-          key = d.format('YYYY-MM-DD');
+          date = getDateFromFile(file, 'day');
         }
 
-        if (!file) continue;
-        if (!moment(key, 'YYYY-MM-DD').isBefore(today, 'day')) continue;
+        if (!file || !date || !date.isBefore(today, 'day')) continue;
 
         const entries = await this.readEntriesForFile(file);
-        if (entries.length === 0) continue;
+        const fresh = entries.filter(e => !isPrevious(file.path, e.lineIndex));
+        if (fresh.length === 0) continue;
 
-        const entry = entries[Math.floor(Math.random() * entries.length)];
-        this.randomPick = { date: moment(key, 'YYYY-MM-DD'), filePath: file.path, entry };
+        const entry = fresh[Math.floor(Math.random() * fresh.length)];
+        this.randomPick = { date: date.clone().startOf('day'), filePath: file.path, entry };
         return;
       }
 
-      this.randomPick = null;
+      // Keep showing the current note rather than blanking the card.
+      this.randomPick = previous;
     } finally {
       this.randomPickLoading = false;
     }
@@ -1377,22 +1416,22 @@ export class JournalCaptureView extends ItemView {
     }
     await this.plugin.saveSettings();
 
-    if (this.timelineMode === 'favorites') {
-      // In the favorites list, un-favoriting should remove the row entirely.
-      void this.loadFavorites();
-    } else if (heartEl) {
+    if (heartEl) {
       heartEl.toggleClass('is-active', this.isFavorite(day.filePath, entry.lineIndex));
       heartEl.setAttr('aria-label',
         this.isFavorite(day.filePath, entry.lineIndex) ? t('favorites.remove') : t('favorites.add'));
     }
-    // Keep any other open capture views' hearts in sync.
-    this.app.workspace.getLeavesOfType(CAPTURE_VIEW_TYPE).forEach(leaf => {
-      if (leaf.view instanceof JournalCaptureView) leaf.view.refreshFavoriteHearts();
-    });
+    // Keep this and every other open capture view in sync.
+    this.syncFavoritesAcrossViews();
   }
 
-  /** Re-sync every rendered heart in this view from current settings. */
-  public refreshFavoriteHearts(): void {
+  /**
+   * Re-sync every rendered heart in this view from current settings.
+   * @param external the list changed in another view, so a favorites page
+   *   showing here is out of date and reloads.
+   */
+  public refreshFavoriteHearts(external = false): void {
+    if (external && this.timelineMode === 'favorites') void this.loadFavorites();
     this.containerEl.querySelectorAll<HTMLElement>('.jp-fav-icon').forEach(heart => {
       const path = heart.dataset.jpFavPath;
       const line = heart.dataset.jpFavLine;
@@ -1404,7 +1443,13 @@ export class JournalCaptureView extends ItemView {
       heart.setAttr('aria-pressed', String(isFav));
     });
     // Wide layout: the favorites card is a pure snapshot of settings.favorites,
-    // so a repaint is enough (no file reads, no reconcile pass).
+    // so a repaint is enough (no file reads, no reconcile pass). A random pick
+    // drawn from favorites must not outlive its favorite.
+    if (this.plugin.settings.randomSource === 'favorites' && this.randomPick
+      && !this.isFavorite(this.randomPick.filePath, this.randomPick.entry.lineIndex)) {
+      this.randomPick = null;
+      void this.refreshRandomPick(false).then(() => { if (this.isWideLayout) this.paintSidePanel(false); });
+    }
     if (this.isWideLayout) this.paintSidePanel(false);
   }
 
@@ -2956,6 +3001,9 @@ export class JournalCaptureView extends ItemView {
 
   /** Tear down all loaded day sections (Component scopes + DOM). */
   private disposeDays() {
+    this.favoritesBoard?.destroy();
+    this.favoritesBoard = null;
+    this.timelineEl?.removeClass('jp-timeline--board');
     for (const d of this.days) d.scope.unload();
     this.days = [];
   }
@@ -3134,8 +3182,9 @@ export class JournalCaptureView extends ItemView {
    * favorited first.
    */
   private async loadFavorites(): Promise<void> {
-    // Tear down any previously rendered favorites day (e.g. re-loading after an
-    // un-favorite) so its MarkdownRenderer scopes are released.
+    const version = ++this.favoritesVersion;
+    // Tear down any previously rendered board (e.g. re-loading after an edit)
+    // so its MarkdownRenderer scopes are released.
     this.disposeDays();
     this.timelineEl.empty();
 
@@ -3144,18 +3193,13 @@ export class JournalCaptureView extends ItemView {
       return;
     }
 
-    const favs = this.plugin.settings.favorites;
-    if (favs.length === 0) {
-      this.renderTopLevelMessage(t('favorites.empty'));
-      return;
-    }
-
     // Reconcile against the live notes: resolve each favorite's file by date,
     // re-parse its section, and keep only entries that still exist. Deleting an
     // entry above a favorite shifts its lineIndex, so fall back to matching the
     // timestamp when the stored lineIndex no longer points at it.
+    const favs = this.plugin.settings.favorites;
     const allNotes = getAllDailyNotes();
-    const survivors: Array<{ favorite: FavoriteEntry; entry: JournalEntry }> = [];
+    const survivors: FavoriteCard[] = [];
     let relocated = false;
     let stale = 0;
 
@@ -3199,77 +3243,83 @@ export class JournalCaptureView extends ItemView {
       }
     }
 
-    if (this.timelineMode !== 'favorites') return;
+    const current = () => this.timelineMode === 'favorites' && version === this.favoritesVersion;
+    if (!current()) return;
     if (stale > 0 || relocated) {
       this.plugin.settings.favorites = survivors.map(row => row.favorite);
       await this.plugin.saveSettings();
       if (stale > 0) new Notice(t('favorites.staleRemoved', { n: stale }));
-      if (this.timelineMode !== 'favorites') return;
+      if (!current()) return;
     }
 
-    if (survivors.length === 0) {
-      this.renderTopLevelMessage(t('favorites.empty'));
-      return;
-    }
-
-    // Newest favorited first.
-    survivors.sort((a, b) => b.favorite.favoritedAt - a.favorite.favoritedAt);
-
-    // Single wrapper day so rows share the timeline's left spine spacing.
+    // One scope owns every card's rendered Markdown; disposeDays releases it.
     const day: DaySection = {
       date: moment(),
-      el: createDiv({ cls: 'jp-timeline-day jp-fav-day' }),
+      el: createDiv({ cls: 'jp-fav-board-host' }),
       scope: new Component(),
       filePath: null,
     };
     day.scope.load();
-
-    const headerRow = day.el.createDiv({ cls: 'jp-timeline-entry jp-timeline-entry--header' });
-    headerRow.createDiv({ cls: 'jp-timeline-dot jp-timeline-dot--header' });
-    const headerCard = headerRow.createDiv({ cls: 'jp-timeline-header-card' });
-    const headerText = headerCard.createDiv({ cls: 'jp-timeline-header-text' });
-    headerText.createDiv({ cls: 'jp-timeline-header-title', text: t('tab.favorites') });
-    headerText.createDiv({
-      cls: 'jp-timeline-header-sub',
-      text: this.countLabel(survivors.length, 'daily'),
-    });
-
-    for (const { favorite, entry } of survivors) {
-      this.renderFavoriteRow(day, favorite, entry);
-    }
-
+    this.timelineEl.addClass('jp-timeline--board');
     this.timelineEl.appendChild(day.el);
     this.days = [day];
+
+    this.favoritesBoard = new FavoritesBoard(day.el, {
+      toDate: key => moment(key, 'YYYY-MM-DD'),
+      renderBody: (el, card) => {
+        void MarkdownRenderer.render(this.app, card.entry.text, el, card.favorite.filePath, day.scope)
+          .then(() => this.hookUpLinks(el, card.favorite.filePath));
+      },
+      showDay: card => this.showDate(moment(card.favorite.date, 'YYYY-MM-DD')),
+      openNote: card => void this.openDailyNoteByDate(moment(card.favorite.date, 'YYYY-MM-DD')),
+      copy: card => void this.copyEntry(card.entry),
+      share: card => this.shareEntry(this.cardDay(card), card.entry),
+      remove: async card => {
+        const key = favoriteKey(card.favorite);
+        this.plugin.settings.favorites = this.plugin.settings.favorites
+          .filter(f => favoriteKey(f) !== key);
+        await this.saveFavoritesAndSync();
+      },
+      restore: async card => {
+        const key = favoriteKey(card.favorite);
+        if (!this.plugin.settings.favorites.some(f => favoriteKey(f) === key)) {
+          this.plugin.settings.favorites.push(card.favorite);
+        }
+        await this.saveFavoritesAndSync();
+      },
+    });
+    this.favoritesBoard.setCards(survivors);
   }
 
-  /** Render one favorite as a timeline row inside the favorites day. */
-  private renderFavoriteRow(day: DaySection, fav: FavoriteEntry, entry: JournalEntry): void {
-    const row = day.el.createDiv({ cls: 'jp-timeline-entry jp-fav-row' });
-    row.setAttr('data-tags', extractTags(fav.text).join(' '));
+  /** A day handle for actions that take one (share) on a favorite card. */
+  private cardDay(card: FavoriteCard): DaySection {
+    return {
+      date: moment(card.favorite.date, 'YYYY-MM-DD'),
+      el: this.timelineEl,
+      scope: this,
+      filePath: card.favorite.filePath,
+    };
+  }
 
-    row.createDiv({ cls: 'jp-timeline-dot jp-timeline-dot--filled' });
+  /** Persist the favorites list and repaint hearts and panels everywhere. */
+  private async saveFavoritesAndSync(): Promise<void> {
+    try {
+      await this.plugin.saveSettings();
+    } catch (err) {
+      console.error('[Journal Partner] save favorites failed', err);
+      new Notice(t('favorites.toggleFailed'));
+      throw err;
+    }
+    this.syncFavoritesAcrossViews();
+  }
 
-    const head = row.createDiv({ cls: 'jp-timeline-entry-head' });
-
-    // Date + timestamp chip on the row head.
-    const dateMoment = moment(fav.date, 'YYYY-MM-DD');
-    const whenLabel = `${formatDate(dateMoment)} · ${weekdayShort(dateMoment.day())} · ${fav.timestamp}`;
-    head.createSpan({ cls: 'jp-timestamp', text: whenLabel });
-
-    const sourceDay = { ...day, filePath: fav.filePath, date: dateMoment };
-    this.addEntryActions(head, sourceDay, entry);
-
-    // Body: live text (reconciled) rendered as markdown.
-    const bubble = row.createDiv({ cls: 'jp-timeline-bubble' });
-    void MarkdownRenderer.render(this.app, fav.text, bubble, fav.filePath, day.scope)
-      .then(() => this.finishEntryRender(head, bubble, fav.filePath));
-
-    // Clicking the row opens the daily note.
-    row.addEventListener('click', (evt: MouseEvent) => {
-      if ((evt.target as HTMLElement).closest('.jp-fav-icon')) return;
-      if ((evt.target as HTMLElement).closest('a')) return;
-      void this.openDailyNoteByDate(dateMoment);
-    });
+  /** Re-sync hearts in this and every other open capture view. */
+  private syncFavoritesAcrossViews(): void {
+    for (const type of [CAPTURE_VIEW_TYPE, HOME_VIEW_TYPE]) {
+      for (const leaf of this.app.workspace.getLeavesOfType(type)) {
+        if (leaf.view instanceof JournalCaptureView) leaf.view.refreshFavoriteHearts(leaf.view !== this);
+      }
+    }
   }
 
   // ── Stats pane ──────────────────────────────────────────────────────────

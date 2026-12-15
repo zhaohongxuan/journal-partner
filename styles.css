@@ -115,6 +115,7 @@
 /* ── Quick-capture sidebar view ─────────────────────────────────────────── */
 
 .jp-capture-root {
+  --jp-fav-serif: ui-serif, 'Songti SC', 'Noto Serif CJK SC', 'Source Han Serif SC', serif;
   --jp-tl-line: var(--jp-ts-bg, #ede9fe);
   --jp-tl-dot: var(--jp-ts-color, #7c3aed);
   --jp-tl-dot-ring: color-mix(in srgb, var(--jp-tl-dot) 35%, transparent);
@@ -3447,43 +3448,95 @@ body.is-mobile .jp-tab-bar {
   color: var(--text-muted);
 }
 
-/* Favorites preview */
-.jp-side-fav {
+/* Favorites preview: mini reading cards, tinted like the favorites page. */
+.jp-side-favs {
   display: flex;
+  flex-direction: column;
   gap: 8px;
-  padding: 6px 4px;
-  border-radius: 8px;
+}
+.jp-side-favs .jp-side-fav {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 9px 11px 8px;
+  border: 1px solid color-mix(in srgb, hsl(var(--jp-fav-hue, 260) 55% 55%) 14%, var(--background-modifier-border));
+  border-radius: 10px;
+  background:
+    linear-gradient(135deg,
+      hsl(var(--jp-fav-hue, 260) 60% 60% / 0.07),
+      hsl(var(--jp-fav-hue, 260) 60% 60% / 0.015)),
+    var(--background-primary);
+  box-shadow: none;
+  text-align: left;
+  white-space: normal;
   cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease;
 }
-.jp-side-fav:hover {
-  background: var(--background-modifier-hover);
-}
-.jp-side-fav-heart {
-  flex-shrink: 0;
-  display: inline-flex;
-  margin-top: 2px;
-  color: #e11d48;
-}
-.jp-side-fav-heart svg {
-  width: 12px;
-  height: 12px;
-}
-.jp-side-fav-body {
-  min-width: 0;
+.jp-side-favs .jp-side-fav:hover {
+  border-color: hsl(var(--jp-fav-hue, 260) 55% 55% / 0.45);
 }
 .jp-side-fav-text {
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: 13px;
-  line-height: 1.5;
+  font-family: var(--jp-fav-serif);
+  font-size: 13.5px;
+  line-height: 1.7;
   color: var(--text-normal);
 }
-.jp-side-fav-date {
-  margin-top: 2px;
+.jp-side-fav-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin-top: 5px;
   font-size: 11px;
   color: var(--text-muted);
+}
+.jp-side-fav-tag {
+  color: hsl(var(--jp-fav-hue, 260) 45% 45%);
+}
+.theme-dark .jp-side-fav-tag {
+  color: hsl(var(--jp-fav-hue, 260) 55% 72%);
+}
+
+/* Random card source toggle: all notes / favorites only. */
+.jp-side-seg {
+  display: inline-flex;
+  gap: 2px;
+  margin: -2px 0 10px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--background-modifier-hover);
+}
+.jp-side-seg .jp-side-seg-btn {
+  height: 22px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.jp-side-seg .jp-side-seg-btn.is-active {
+  background: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+  font-weight: 600;
+}
+.jp-side-random-fav {
+  display: inline-flex;
+  margin-left: 6px;
+  vertical-align: -1px;
+  color: #e11d48;
+}
+.jp-side-random-fav svg {
+  width: 11px;
+  height: 11px;
+  fill: currentColor;
 }
 
 /* Random note */
@@ -3576,3 +3629,264 @@ body.is-mobile .jp-tab-bar {
 }
 .jp-month-grid [aria-current=date] .jp-month-tone { box-shadow: inset 0 0 0 2px var(--jp-stats-accent); font-weight: 700; }
 .jp-period-card .is-future { opacity: 0.5; }
+
+/* ── Favorites page: masonry of reading cards ────────────────────────────
+   Modelled on WeRead's favorites page. The board replaces the timeline in
+   `favorites` mode, so the timeline's spine is switched off around it. */
+.jp-timeline.jp-timeline--board {
+  padding-left: 0;
+}
+.jp-timeline.jp-timeline--board::before {
+  content: none;
+}
+.jp-fav-board {
+  container: jp-fav-board / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.jp-fav-board-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.jp-fav-board-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-primary);
+  color: var(--text-faint);
+}
+.jp-fav-board-search:focus-within {
+  border-color: var(--jp-tl-dot);
+}
+.jp-fav-board-search-icon {
+  display: inline-flex;
+}
+.jp-fav-board-search-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.jp-fav-board .jp-fav-board-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: 13px;
+}
+.jp-fav-board .jp-fav-board-search-input:focus {
+  box-shadow: none;
+}
+.jp-fav-board .jp-fav-board-sort.clickable-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  height: 32px;
+  padding: 0 8px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.jp-fav-board-sort-icon {
+  display: inline-flex;
+}
+.jp-fav-board-sort-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.jp-fav-board-counts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 0 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.jp-fav-board-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.jp-fav-board-count > span:first-child {
+  display: inline-flex;
+}
+.jp-fav-board-count svg {
+  width: 13px;
+  height: 13px;
+}
+.jp-fav-board-total {
+  color: var(--text-faint);
+}
+
+.jp-fav-board-grid {
+  --jp-fav-gap: 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: var(--jp-fav-gap);
+  align-items: start;
+  margin-top: 6px;
+}
+/* One-pixel tracks let every card take its own height in reading order. */
+.jp-fav-board-grid.is-masonry {
+  grid-auto-rows: 1px;
+  row-gap: 0;
+}
+.jp-fav-board-grid.is-masonry > * {
+  margin-bottom: var(--jp-fav-gap);
+}
+
+.jp-fav-card {
+  min-width: 0;
+  padding: 14px 16px 12px;
+  border: 1px solid color-mix(in srgb, hsl(var(--jp-fav-hue, 260) 55% 55%) 12%, var(--background-modifier-border));
+  border-radius: 12px;
+  background:
+    linear-gradient(135deg,
+      hsl(var(--jp-fav-hue, 260) 60% 60% / 0.06),
+      hsl(var(--jp-fav-hue, 260) 60% 60% / 0.012)),
+    var(--background-primary);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.035);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.jp-fav-card:hover {
+  border-color: hsl(var(--jp-fav-hue, 260) 55% 55% / 0.4);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+}
+.jp-fav-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+}
+.jp-fav-card-when {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.jp-fav-card-actions {
+  display: flex;
+  flex: none;
+  gap: 0;
+}
+.jp-fav-card .jp-fav-card-action.clickable-icon {
+  width: 26px;
+  height: 26px;
+  padding: 5px;
+  color: var(--text-faint);
+}
+.jp-fav-card .jp-fav-card-action svg {
+  width: 15px;
+  height: 15px;
+}
+.jp-fav-card .jp-fav-card-action.is-active {
+  color: #e11d48;
+}
+.jp-fav-card .jp-fav-card-action.is-active svg {
+  fill: currentColor;
+}
+@media (hover: hover) {
+  .jp-fav-card .jp-fav-card-action:not(.is-active) {
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+  .jp-fav-card:hover .jp-fav-card-action,
+  .jp-fav-card:focus-within .jp-fav-card-action {
+    opacity: 1;
+  }
+}
+.jp-fav-card-body {
+  margin: 6px 0 8px;
+  font-family: var(--jp-fav-serif);
+  font-size: 15.5px;
+  line-height: 1.9;
+  color: var(--text-normal);
+}
+.jp-fav-card-body > :first-child { margin-top: 0; }
+.jp-fav-card-body > :last-child { margin-bottom: 0; }
+.jp-fav-card-body p { margin: 0; }
+.jp-fav-card-body p + p { margin-top: 0.6em; }
+.jp-fav-card-body ul,
+.jp-fav-card-body ol {
+  margin: 4px 0;
+  padding-left: 1.3em;
+}
+.jp-fav-card-body img {
+  display: block;
+  max-width: 100%;
+  border-radius: 8px;
+}
+.jp-fav-card-body a.tag {
+  font-family: var(--font-interface);
+  font-size: 0.8em;
+}
+.jp-fav-card.is-done .jp-fav-card-body {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+.jp-fav-card-foot {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.jp-fav-board .jp-fav-board-more {
+  grid-column: 1 / -1;
+  justify-self: center;
+  margin-top: 4px;
+}
+.jp-fav-board-empty {
+  grid-column: 1 / -1;
+  padding: 32px 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.jp-fav-board-undo {
+  position: sticky;
+  bottom: 16px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  margin: 4px auto 0;
+  padding: 8px 10px 8px 14px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  background: var(--background-primary);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
+  font-size: 13px;
+}
+.jp-fav-board-undo button {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+@container jp-fav-board (max-width: 360px) {
+  .jp-fav-card {
+    padding: 12px 12px 10px;
+  }
+  .jp-fav-card-body {
+    font-size: 14.5px;
+    line-height: 1.8;
+  }
+}

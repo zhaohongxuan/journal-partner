@@ -67,6 +67,7 @@ function render(t, date, overrides = {}) {
     openReview: () => calls.push('review'),
     openDate: date => calls.push(date.format('YYYY-MM-DD')),
     reroll: () => calls.push('reroll'),
+    setRandomSource: source => calls.push(`source:${source}`),
   });
   return { root, calls };
 }
@@ -141,4 +142,39 @@ test('random note retains date opening, reroll, and review actions', t => {
   root.find('jp-side-reroll')[0].click();
   root.find('jp-side-card-more')[2].click();
   assert.deepEqual(calls, ['2026-10-03', 'reroll', 'review']);
+});
+
+test('favorites preview shows up to four tinted cards with their tags', t => {
+  const favorites = Array.from({ length: 6 }, (_, i) => ({
+    filePath: `Daily/2026-10-0${i + 1}.md`, date: `2026-10-0${i + 1}`, lineIndex: i,
+    timestamp: '09:00', text: `Note ${i} #tag${i} #extra`, favoritedAt: i,
+  }));
+  const { root, calls } = render(t, '2026-11-11', { favorites });
+  const rows = root.find('jp-side-fav');
+  assert.equal(rows.length, 4);
+  assert.equal(root.find('jp-side-fav-text')[0].text, 'Note 0');
+  assert.deepEqual(root.find('jp-side-fav-tag').slice(0, 2).map(el => el.text), ['#tag0', '#extra']);
+  assert.equal(root.find('jp-side-card-more')[1].text, 'All 6');
+  rows[3].click();
+  assert.deepEqual(calls, ['2026-10-04']);
+});
+
+test('random card switches its source and marks a favorited pick', t => {
+  const { root, calls } = render(t, '2026-11-11', {
+    random: { date: moment('2026-10-03'), entry: { timestamp: '10:00', text: 'Random note' } },
+    randomSource: 'favorites', randomIsFavorite: true,
+  });
+  const seg = root.find('jp-side-seg-btn');
+  assert.deepEqual(seg.map(btn => btn.attr['aria-checked']), ['false', 'true']);
+  assert.equal(root.find('jp-side-random-fav').length, 1);
+  seg[1].click();
+  seg[0].click();
+  assert.deepEqual(calls, ['source:all']);
+});
+
+test('an empty favorites source says so instead of "no past notes"', t => {
+  const all = render(t, '2026-11-11', { randomSource: 'all' }).root;
+  const favs = render(t, '2026-11-11', { randomSource: 'favorites' }).root;
+  const last = root => root.find('jp-side-empty').at(-1).text;
+  assert.notEqual(last(all), last(favs));
 });
