@@ -44,6 +44,14 @@ import { parseDailyTodos, setDailyTodoCompleted } from './todos';
 import { EditEntryModal } from './edit-entry-modal';
 import { ShareCardModal } from './share-card-modal';
 import { hookUpTagFilters } from './tag-filter-links';
+import {
+  copyImageLinkToClipboard,
+  copyImageToClipboard,
+  findImageTarget,
+  hookUpImagePreview,
+  openImageLightbox,
+  resolveRemoteImageUrl,
+} from './image-preview';
 import { getTimestampFormats, getTimestampPattern } from './time-format';
 
 import {
@@ -2547,6 +2555,9 @@ export class JournalCaptureView extends ItemView {
 
   private finishEntryRender(head: HTMLElement, bubble: HTMLElement, sourcePath: string): void {
     this.hookUpLinks(bubble, sourcePath);
+    // Obsidian only adds click-to-zoom / "copy image" inside its own markdown
+    // views, so images rendered into our cards need their own preview.
+    hookUpImagePreview(this.app, bubble, sourcePath);
     const tags = new Map<string, HTMLAnchorElement>();
     for (const link of Array.from(bubble.querySelectorAll<HTMLAnchorElement>('a.tag'))) {
       if (link.closest('.internal-embed')) continue;
@@ -3628,6 +3639,22 @@ export class JournalCaptureView extends ItemView {
 
   private openEntryMenu(evt: MouseEvent, day: DaySection, entry: JournalEntry) {
     const menu = new Menu();
+    // Right-clicking an image: the card swallows the native menu, so surface
+    // preview / copy here — otherwise the picture can't be enlarged or copied.
+    const image = findImageTarget(evt.target);
+    if (image) {
+      const sourcePath = day.filePath ?? '';
+      menu.addItem(item => item.setTitle(t('image.preview')).setIcon('maximize-2')
+        .onClick(() => openImageLightbox(this.app, image, sourcePath)));
+      menu.addItem(item => item.setTitle(t('image.copy')).setIcon('copy')
+        .onClick(() => void copyImageToClipboard(this.app, image, sourcePath)));
+      // Only remote images have a link worth copying; vault images don't.
+      if (resolveRemoteImageUrl(image)) {
+        menu.addItem(item => item.setTitle(t('image.copyLink')).setIcon('link')
+          .onClick(() => void copyImageLinkToClipboard(image)));
+      }
+      menu.addSeparator();
+    }
     for (const action of this.entryActions(day, entry)) {
       if (action.icon === 'trash-2') menu.addSeparator();
       menu.addItem(item => item.setTitle(action.label).setIcon(action.icon).onClick(action.run));
