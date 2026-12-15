@@ -242,10 +242,6 @@ const EN: Dict = {
   'favorites.showDay': 'Show that day',
   'favorites.savedOn': 'Saved {date}',
   'favorites.undo': 'Undo',
-  'side.allFavoritesCount': 'All {count}',
-  'side.randomSource': 'Draw from',
-  'side.randomAll': 'All',
-  'side.randomFavEmpty': 'No favorites to draw from yet',
 
   // ── Stats ──────────────────────────────────────────────────────────────
   'stats.loading': 'Loading journal data…',
@@ -741,10 +737,6 @@ const ZH: Dict = {
   'favorites.showDay': '查看那天',
   'favorites.savedOn': '收藏于 {date}',
   'favorites.undo': '撤销',
-  'side.allFavoritesCount': '全部 {count} 条',
-  'side.randomSource': '抽取范围',
-  'side.randomAll': '全部',
-  'side.randomFavEmpty': '还没有收藏可以抽',
 
   // ── Stats ──────────────────────────────────────────────────────────────
   'stats.loading': '正在加载日记数据…',

@@ -3448,116 +3448,66 @@ body.is-mobile .jp-tab-bar {
   color: var(--text-muted);
 }
 
-/* Favorites preview: mini reading cards, tinted like the favorites page. */
-.jp-side-favs {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.jp-side-favs .jp-side-fav {
-  display: block;
-  width: 100%;
-  height: auto;
-  padding: 9px 11px 8px;
-  border: 1px solid color-mix(in srgb, hsl(var(--jp-fav-hue, 260) 55% 55%) 14%, var(--background-modifier-border));
-  border-radius: 10px;
-  background:
-    linear-gradient(135deg,
-      hsl(var(--jp-fav-hue, 260) 60% 60% / 0.07),
-      hsl(var(--jp-fav-hue, 260) 60% 60% / 0.015)),
-    var(--background-primary);
-  box-shadow: none;
-  text-align: left;
-  white-space: normal;
-  cursor: pointer;
-  transition: border-color 0.15s ease, transform 0.15s ease;
-}
-.jp-side-favs .jp-side-fav:hover {
-  border-color: hsl(var(--jp-fav-hue, 260) 55% 55% / 0.45);
-}
-.jp-side-fav-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  font-family: var(--jp-fav-serif);
-  font-size: 13.5px;
-  line-height: 1.7;
-  color: var(--text-normal);
-}
-.jp-side-fav-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 2px 8px;
-  margin-top: 5px;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-.jp-side-fav-tag {
-  color: hsl(var(--jp-fav-hue, 260) 45% 45%);
-}
-.theme-dark .jp-side-fav-tag {
-  color: hsl(var(--jp-fav-hue, 260) 55% 72%);
-}
-
-/* Random card source toggle: all notes / favorites only. */
-.jp-side-seg {
-  display: inline-flex;
-  gap: 2px;
-  margin: -2px 0 10px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--background-modifier-hover);
-}
-.jp-side-seg .jp-side-seg-btn {
-  height: 22px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-muted);
-  font-size: 11.5px;
-  cursor: pointer;
-}
-.jp-side-seg .jp-side-seg-btn.is-active {
-  background: var(--background-primary);
-  color: var(--text-normal);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
-  font-weight: 600;
-}
-.jp-side-random-fav {
-  display: inline-flex;
-  margin-left: 6px;
-  vertical-align: -1px;
-  color: #e11d48;
-}
-.jp-side-random-fav svg {
-  width: 11px;
-  height: 11px;
-  fill: currentColor;
-}
-
 /* Random note */
 .jp-side-random {
   padding: 2px 0 10px;
   border-radius: 8px;
   cursor: pointer;
 }
-.jp-side-random-date {
+.jp-side-random .jp-side-random-date {
+  display: block;
+  height: auto;
   margin-bottom: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
   font-size: 11px;
   color: var(--text-muted);
+  cursor: pointer;
 }
+.jp-side-random .jp-side-random-date:hover {
+  color: var(--jp-tl-dot);
+}
+/* Rendered Markdown. Long notes fade out instead of a line clamp, which
+   would cut through images and lists. */
 .jp-side-random-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 5;
-  -webkit-box-orient: vertical;
+  position: relative;
+  max-height: 22em;
   overflow: hidden;
   font-size: 13.5px;
-  line-height: 1.6;
+  line-height: 1.65;
   color: var(--text-normal);
+  overflow-wrap: anywhere;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5em), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5em), transparent);
+}
+.jp-side-random-text:not(:has(> :nth-child(4))):not(:has(img, .internal-embed)) {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.jp-side-random-text > :first-child { margin-top: 0; }
+.jp-side-random-text > :last-child { margin-bottom: 0; }
+.jp-side-random-text p { margin: 0; }
+.jp-side-random-text p + p { margin-top: 0.5em; }
+.jp-side-random-text ul,
+.jp-side-random-text ol {
+  margin: 4px 0;
+  padding-left: 1.3em;
+}
+.jp-side-random-text img {
+  display: block;
+  max-width: 100%;
+  max-height: 180px;
+  margin: 6px 0;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.jp-side-random-text .internal-embed {
+  margin: 6px 0;
+}
+.jp-side-random-text a.tag {
+  font-size: 0.85em;
 }
 .jp-side-reroll {
   display: flex;
@@ -3629,6 +3579,16 @@ body.is-mobile .jp-tab-bar {
 }
 .jp-month-grid [aria-current=date] .jp-month-tone { box-shadow: inset 0 0 0 2px var(--jp-stats-accent); font-weight: 700; }
 .jp-period-card .is-future { opacity: 0.5; }
+
+/* The favorites page is a reading surface: no composer, stream toolbar or
+   planning cards above it. */
+.jp-capture-root.jp-mode-favorites .jp-capture-sticky,
+.jp-capture-root.jp-mode-favorites .jp-planning-home {
+  display: none;
+}
+.jp-capture-root.jp-mode-favorites .jp-timeline {
+  margin-top: 0;
+}
 
 /* ── Favorites page: masonry of reading cards ────────────────────────────
    Modelled on WeRead's favorites page. The board replaces the timeline in

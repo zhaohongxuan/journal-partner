@@ -666,7 +666,6 @@ export default class JournalPartnerPlugin extends Plugin {
     this.settings.timestampFormatHistory = getTimestampFormats(this.settings);
     if (typeof this.settings.openOnStartup !== 'boolean') this.settings.openOnStartup = false;
     if (this.settings.desktopOpenTarget !== 'home') this.settings.desktopOpenTarget = 'sidebar';
-    if (this.settings.randomSource !== 'favorites') this.settings.randomSource = 'all';
     // Preserve STT for existing configured users; new installs start disabled.
     if (loaded?.sttEnabled === undefined) {
       this.settings.sttEnabled = Boolean(

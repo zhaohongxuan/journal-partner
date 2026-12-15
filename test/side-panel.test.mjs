@@ -44,6 +44,7 @@ class Element {
   empty() { this.children = []; }
   addClass(cls) { this.cls += ` ${cls}`; }
   setAttr(key, value) { this.attr[key] = value; }
+  setText(text) { this.text = text; }
   addEventListener(event, fn) { this.listeners.set(event, fn); }
   click() { if (!this.disabled) this.listeners.get('click')?.({ stopPropagation() {} }); }
   find(cls) {
@@ -60,14 +61,12 @@ function render(t, date, overrides = {}) {
   const calls = [];
   const root = new Element();
   renderSidePanel(root, {
-    allTime: null, yearStats: new Map(), favorites: [], random: null, loading: false, ...overrides,
+    allTime: null, yearStats: new Map(), random: null, loading: false, ...overrides,
   }, {
     openStats: () => calls.push('stats'),
-    openFavorites: () => calls.push('favorites'),
     openReview: () => calls.push('review'),
     openDate: date => calls.push(date.format('YYYY-MM-DD')),
     reroll: () => calls.push('reroll'),
-    setRandomSource: source => calls.push(`source:${source}`),
   });
   return { root, calls };
 }
@@ -124,57 +123,41 @@ test('contribution grid includes leap day once with correct count', t => {
   assert.deepEqual(root.find('jp-side-num-value').map(el => el.text), ['6', '1']);
 });
 
-test('review remains accessible without a random entry and favorites still open', t => {
-  const { root, calls } = render(t, '2026-11-11', {
-    favorites: [{ date: '2026-10-02', timestamp: '09:00', text: 'Saved note' }],
-  });
-  root.find('jp-side-card-more')[2].click();
+test('the panel holds the stats and random cards only, and review stays reachable', t => {
+  const { root, calls } = render(t, '2026-11-11');
+  assert.equal(root.find('jp-side-card').length, 2);
+  assert.equal(root.find('jp-side-fav').length, 0);
+  assert.equal(root.find('jp-side-seg').length, 0);
   root.find('jp-side-card-more')[1].click();
-  root.find('jp-side-fav')[0].click();
-  assert.deepEqual(calls, ['review', 'favorites', '2026-10-02']);
+  assert.deepEqual(calls, ['review']);
 });
 
 test('random note retains date opening, reroll, and review actions', t => {
   const { root, calls } = render(t, '2026-11-11', {
     random: { date: moment('2026-10-03'), entry: { timestamp: '10:00', text: 'Random note' } },
   });
-  root.find('jp-side-random')[0].click();
+  // Without a Markdown renderer the note falls back to plain text.
+  assert.equal(root.find('jp-side-random-text')[0].text, 'Random note');
+  root.find('jp-side-random-date')[0].click();
   root.find('jp-side-reroll')[0].click();
-  root.find('jp-side-card-more')[2].click();
+  root.find('jp-side-card-more')[1].click();
   assert.deepEqual(calls, ['2026-10-03', 'reroll', 'review']);
 });
 
-test('favorites preview shows up to four tinted cards with their tags', t => {
-  const favorites = Array.from({ length: 6 }, (_, i) => ({
-    filePath: `Daily/2026-10-0${i + 1}.md`, date: `2026-10-0${i + 1}`, lineIndex: i,
-    timestamp: '09:00', text: `Note ${i} #tag${i} #extra`, favoritedAt: i,
-  }));
-  const { root, calls } = render(t, '2026-11-11', { favorites });
-  const rows = root.find('jp-side-fav');
-  assert.equal(rows.length, 4);
-  assert.equal(root.find('jp-side-fav-text')[0].text, 'Note 0');
-  assert.deepEqual(root.find('jp-side-fav-tag').slice(0, 2).map(el => el.text), ['#tag0', '#extra']);
-  assert.equal(root.find('jp-side-card-more')[1].text, 'All 6');
-  rows[3].click();
-  assert.deepEqual(calls, ['2026-10-04']);
-});
-
-test('random card switches its source and marks a favorited pick', t => {
-  const { root, calls } = render(t, '2026-11-11', {
-    random: { date: moment('2026-10-03'), entry: { timestamp: '10:00', text: 'Random note' } },
-    randomSource: 'favorites', randomIsFavorite: true,
+test('the random note is handed to the Markdown renderer when there is one', t => {
+  const rendered = [];
+  const previousNow = moment.now;
+  moment.now = () => new Date('2026-11-11T12:00:00').valueOf();
+  t.after(() => { moment.now = previousNow; });
+  const root = new Element();
+  renderSidePanel(root, {
+    allTime: null, yearStats: new Map(), loading: false,
+    random: { date: moment('2026-10-03'), entry: { timestamp: '10:00', text: '**bold** [[Note]] #tag' } },
+  }, {
+    openStats() {}, openReview() {}, openDate() {}, reroll() {},
+    renderRandom: el => rendered.push(el),
   });
-  const seg = root.find('jp-side-seg-btn');
-  assert.deepEqual(seg.map(btn => btn.attr['aria-checked']), ['false', 'true']);
-  assert.equal(root.find('jp-side-random-fav').length, 1);
-  seg[1].click();
-  seg[0].click();
-  assert.deepEqual(calls, ['source:all']);
-});
-
-test('an empty favorites source says so instead of "no past notes"', t => {
-  const all = render(t, '2026-11-11', { randomSource: 'all' }).root;
-  const favs = render(t, '2026-11-11', { randomSource: 'favorites' }).root;
-  const last = root => root.find('jp-side-empty').at(-1).text;
-  assert.notEqual(last(all), last(favs));
+  const text = root.find('jp-side-random-text')[0];
+  assert.deepEqual(rendered, [text]);
+  assert.equal(text.text, '');
 });

@@ -1,22 +1,20 @@
 /**
  * Wide-layout side panel (desktop only).
  *
- * When the capture view is wide enough, three常驻 cards sit to the right of
- * the timeline: a compact stats summary with the recent 30-day heatmap, the
- * most recently favorited entries, and one random note.
+ * When the capture view is wide enough, two cards sit to the right of the
+ * timeline: a compact stats summary with the recent heatmap, and one random
+ * note.
  *
  * Pure DOM builders — no view state, no IO. The view owns the data (see
  * {@link SidePanelData}) and reacts to user intent through
- * {@link SidePanelHandlers}. Favorites and the random note are rendered from
- * snapshots (`FavoriteEntry` already stores `text`/`timestamp`), so painting
- * the panel costs zero file reads.
+ * {@link SidePanelHandlers}. The random note's Markdown is rendered by the view
+ * (it needs a render lifecycle), so painting the panel costs zero file reads.
  */
 
 import { moment, setIcon } from 'obsidian';
 import type { Moment } from 'moment';
 
-import { extractTags, type FavoriteEntry, type JournalEntry } from './section';
-import { favoriteHue, favoriteKey } from './favorites-board';
+import type { JournalEntry } from './section';
 import { getHeatmapLevel, type AllTimeStats, type YearStats } from './stats';
 import { formatDate, t } from './i18n';
 
@@ -27,36 +25,28 @@ export interface SidePanelData {
   allTime: AllTimeStats | null;
   /** Stats by year, including the previous year when the recent range crosses January. */
   yearStats: ReadonlyMap<number, YearStats>;
-  /** Newest favorited first; the panel shows the head of the list. */
-  favorites: FavoriteEntry[];
   random: { date: Moment; entry: JournalEntry } | null;
-  /** Where the random card draws from. */
-  randomSource?: RandomSource;
-  /** Whether the random note is currently favorited. */
-  randomIsFavorite?: boolean;
   /** True while the first stats load / random pick is still in flight. */
   loading: boolean;
 }
 
-export type RandomSource = 'all' | 'favorites';
-
 export interface SidePanelHandlers {
   openStats(): void;
-  openFavorites(): void;
   openReview(): void;
   openDate(date: Moment): void;
   reroll(): void;
-  setRandomSource?(source: RandomSource): void;
+  /**
+   * Render the random note's Markdown (tags, links, images) into `el`.
+   * Without it the note is shown as plain text.
+   */
+  renderRandom?(el: HTMLElement): void;
 }
-
-/** How many favorites the preview shows before "all favorites". */
-export const FAVORITE_PREVIEW_COUNT = 4;
 
 export function createSidePanel(root: HTMLElement): HTMLElement {
   return root.createDiv({ cls: 'jp-side-panel' });
 }
 
-/** Repaint the whole panel. Cheap — three cards of static DOM. */
+/** Repaint the whole panel. Cheap — two cards of static DOM. */
 export function renderSidePanel(
   el: HTMLElement,
   data: SidePanelData,
@@ -64,7 +54,6 @@ export function renderSidePanel(
 ): void {
   el.empty();
   renderStatsCard(el, data, handlers);
-  renderFavoritesCard(el, data, handlers);
   renderRandomCard(el, data, handlers);
 }
 
@@ -176,50 +165,6 @@ function renderRecentHeatmap(
   range.createSpan({ text: today.format('YYYY-MM-DD') });
 }
 
-// ── Favorites ──────────────────────────────────────────────────────────────
-
-function renderFavoritesCard(
-  parent: HTMLElement,
-  data: SidePanelData,
-  handlers: SidePanelHandlers,
-): void {
-  const total = data.favorites.length;
-  const card = makeCard(parent, 'heart', t('tab.favorites'), {
-    label: total > 0 ? t('side.allFavoritesCount', { count: total }) : t('side.allFavorites'),
-    onClick: () => handlers.openFavorites(),
-  });
-
-  if (total === 0) {
-    makeEmpty(card, t('side.favEmpty'));
-    return;
-  }
-
-  // Mini reading cards: each keeps the tint it has on the favorites page.
-  const list = card.createDiv({ cls: 'jp-side-favs' });
-  for (const fav of data.favorites.slice(0, FAVORITE_PREVIEW_COUNT)) {
-    const date = moment(fav.date, 'YYYY-MM-DD');
-    const row = list.createEl('button', {
-      cls: 'jp-side-fav',
-      attr: { type: 'button', 'aria-label': t('side.openDay'), title: t('side.openDay') },
-    });
-    row.style?.setProperty?.('--jp-fav-hue', String(favoriteHue(favoriteKey(fav))));
-    row.createDiv({ cls: 'jp-side-fav-text', text: stripTags(fav.text) || fav.text });
-    const meta = row.createDiv({ cls: 'jp-side-fav-meta' });
-    meta.createSpan({ cls: 'jp-side-fav-date', text: `${formatDate(date)} ${fav.timestamp}` });
-    const tags = extractTags(fav.text).slice(0, 2);
-    for (const tag of tags) meta.createSpan({ cls: 'jp-side-fav-tag', text: `#${tag}` });
-    row.addEventListener('click', () => handlers.openDate(date));
-  }
-}
-
-/** Card previews show tags as chips, so drop them from the clamped text. */
-function stripTags(text: string): string {
-  return text
-    .replace(/(^|\s)#[\p{L}\p{N}_/-]+/gu, '$1')
-    .replace(/[ \t]{2,}/g, ' ')
-    .trim();
-}
-
 // ── Random note ────────────────────────────────────────────────────────────
 
 function renderRandomCard(
@@ -232,40 +177,28 @@ function renderRandomCard(
     onClick: () => handlers.openReview(),
   });
 
-  const source = data.randomSource ?? 'all';
-  if (handlers.setRandomSource) {
-    const seg = card.createDiv({ cls: 'jp-side-seg', attr: { role: 'radiogroup', 'aria-label': t('side.randomSource') } });
-    for (const [value, label] of [['all', t('side.randomAll')], ['favorites', t('tab.favorites')]] as const) {
-      const active = source === value;
-      const btn = seg.createEl('button', {
-        cls: `jp-side-seg-btn${active ? ' is-active' : ''}`,
-        text: label,
-        attr: { type: 'button', role: 'radio', 'aria-checked': String(active) },
-      });
-      btn.addEventListener('click', evt => {
-        evt.stopPropagation();
-        if (!active) handlers.setRandomSource?.(value);
-      });
-    }
-  }
-
   if (!data.random) {
-    makeEmpty(card, data.loading
-      ? t('stats.loading')
-      : source === 'favorites' ? t('side.randomFavEmpty') : t('side.randomEmpty'));
+    makeEmpty(card, data.loading ? t('stats.loading') : t('side.randomEmpty'));
     return;
   }
 
   const { date, entry } = data.random;
   const body = card.createDiv({ cls: 'jp-side-random' });
-  const head = body.createDiv({ cls: 'jp-side-random-date' });
-  head.createSpan({ text: `${formatDate(date)} ${entry.timestamp}` });
-  if (data.randomIsFavorite) {
-    const heart = head.createSpan({ cls: 'jp-side-random-fav', attr: { 'aria-label': t('favorites.remove') } });
-    setIcon(heart, 'heart');
-  }
-  body.createDiv({ cls: 'jp-side-random-text', text: entry.text });
-  body.addEventListener('click', () => handlers.openDate(date));
+  const head = body.createEl('button', {
+    cls: 'jp-side-random-date',
+    text: `${formatDate(date)} ${entry.timestamp}`,
+    attr: { type: 'button', 'aria-label': t('side.openDay'), title: t('side.openDay') },
+  });
+  head.addEventListener('click', () => handlers.openDate(date));
+  const text = body.createDiv({ cls: 'jp-side-random-text' });
+  if (handlers.renderRandom) handlers.renderRandom(text);
+  else text.setText(entry.text);
+  // Clicks on the note's own links, tags and embeds keep their behaviour.
+  text.addEventListener('click', evt => {
+    const target = evt.target as HTMLElement | null;
+    if (target?.closest?.('a, button, input, audio, video, .internal-embed, img')) return;
+    handlers.openDate(date);
+  });
 
   const btn = card.createEl('button', {
     cls: 'jp-side-reroll',

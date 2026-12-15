@@ -97,7 +97,6 @@ import {
 } from './rail';
 import { parseViewState, type CaptureViewState } from './view-state';
 import { FavoritesBoard, favoriteKey, type FavoriteCard } from './favorites-board';
-import type { RandomSource } from './side-panel';
 import type JournalPartnerPlugin from './main';
 import {
   formatQuoteInsertion,
@@ -331,6 +330,8 @@ export class JournalCaptureView extends ItemView {
   /** The random note currently pinned in the panel; only re-roll replaces it. */
   private randomPick: { date: moment.Moment; filePath: string; entry: JournalEntry } | null = null;
   private randomPickLoading = false;
+  /** Lifecycle of the random note's rendered Markdown in the side panel. */
+  private randomScope: Component | null = null;
   /** The favorites page, while the timeline is in `favorites` mode. */
   private favoritesBoard: FavoritesBoard | null = null;
   /** Bumped per favorites load so a slow reconcile cannot paint over a newer one. */
@@ -596,6 +597,7 @@ export class JournalCaptureView extends ItemView {
     this.railEl = null;
     this.railCalEl = null;
     this.railTagsEl = null;
+    this.randomScope = null;
     if (this.composer) this.removeChild(this.composer);
     this.composer = undefined;
     if (this.todayTodos) this.removeChild(this.todayTodos);
@@ -703,7 +705,7 @@ export class JournalCaptureView extends ItemView {
    * @param opts.skipCaptureRebuild — leave the capture pane's timeline alone.
    *   Used when the caller is about to replace it anyway (e.g. entering the
    *   favorites list), which avoids a wasted rebuild AND the race described in
-   *   {@link openFavoritesFromPanel}.
+   *   `setTimelineMode`.
    */
   private switchTab(tab: 'capture' | 'stats', opts: { skipCaptureRebuild?: boolean } = {}) {
     if (this.currentTab === tab) return;
@@ -1101,36 +1103,22 @@ export class JournalCaptureView extends ItemView {
       {
         allTime: this.allTimeStats,
         yearStats: this.allYearStats,
-        favorites: [...this.plugin.settings.favorites].sort((a, b) => b.favoritedAt - a.favoritedAt),
         random: this.randomPick,
-        randomSource: this.plugin.settings.randomSource,
-        randomIsFavorite: !!this.randomPick
-          && this.isFavorite(this.randomPick.filePath, this.randomPick.entry.lineIndex),
         loading,
       },
       {
         openStats: () => this.switchTab('stats'),
-        openFavorites: () => this.openFavoritesFromPanel(),
         openReview: () => {
           if (this.currentTab !== 'capture') this.switchTab('capture', { skipCaptureRebuild: true });
           this.setTimelineMode('review');
         },
         openDate: date => this.showDate(date),
         reroll: () => void this.rerollRandomPick(),
-        setRandomSource: source => void this.setRandomSource(source),
+        renderRandom: el => this.renderRandomNote(el),
       },
     );
     // The calendar's dots come from the same stats the panel just painted.
     this.paintRail();
-  }
-
-  /** Panel "All favorites" → the existing inline favorites list. */
-  private openFavoritesFromPanel(): void {
-    // Skip the capture rebuild: `setTimelineMode` replaces the timeline next
-    // line, and a rebuild in flight would reset the mode back to `daily` and
-    // paint today's stream on top of the favorites list.
-    if (this.currentTab !== 'capture') this.switchTab('capture', { skipCaptureRebuild: true });
-    this.setTimelineMode('favorites');
   }
 
   private async rerollRandomPick(): Promise<void> {
@@ -1138,15 +1126,22 @@ export class JournalCaptureView extends ItemView {
     this.paintSidePanel(false);
   }
 
-  private async setRandomSource(source: RandomSource): Promise<void> {
-    if (this.plugin.settings.randomSource === source) return;
-    this.plugin.settings.randomSource = source;
-    // saveSettings repaints every open view's panel; draw the new source first.
-    this.randomPick = null;
-    this.paintSidePanel(true);
-    await this.plugin.saveSettings();
-    await this.refreshRandomPick(true);
-    this.paintSidePanel(false);
+  /**
+   * Render the pinned random note as Markdown, like a timeline entry: tags
+   * filter the timeline, wikilinks open, images and audio embed. Each repaint
+   * replaces the previous render's lifecycle so nothing leaks.
+   */
+  private renderRandomNote(el: HTMLElement): void {
+    const pick = this.randomPick;
+    if (this.randomScope) this.removeChild(this.randomScope);
+    this.randomScope = null;
+    if (!pick) return;
+    const scope = this.addChild(new Component());
+    this.randomScope = scope;
+    void MarkdownRenderer.render(this.app, pick.entry.text, el, pick.filePath, scope)
+      .then(() => {
+        if (this.randomScope === scope) this.hookUpLinks(el, pick.filePath);
+      });
   }
 
   // ── Stats loading (shared by the stats pane and the panel) ──────────────
@@ -1224,10 +1219,9 @@ export class JournalCaptureView extends ItemView {
    * Pin one random past entry in the panel.
    *
    * The pick is cached until the user re-rolls, otherwise every unrelated
-   * repaint would shuffle the card under them. With the "favorites" source the
-   * pick comes from the favorites list (no file read); otherwise candidate days
-   * come from the stats map when it's warm, or from probing random notes like
-   * the "Random Review" tab does. A re-roll avoids repeating the current pick.
+   * repaint would shuffle the card under them. Candidate days come from the
+   * stats map when it's warm, or from probing random notes like the "Random
+   * Review" tab does. A re-roll avoids repeating the current pick.
    */
   private async refreshRandomPick(force: boolean): Promise<void> {
     if (this.randomPickLoading) return;
@@ -1238,20 +1232,6 @@ export class JournalCaptureView extends ItemView {
     const isPrevious = (filePath: string, lineIndex: number) =>
       !!previous && previous.filePath === filePath && previous.entry.lineIndex === lineIndex;
     try {
-      if (this.plugin.settings.randomSource === 'favorites') {
-        const favs = this.plugin.settings.favorites;
-        const pool = favs.length > 1 ? favs.filter(f => !isPrevious(f.filePath, f.lineIndex)) : favs;
-        const fav = pool[Math.floor(Math.random() * pool.length)];
-        this.randomPick = fav
-          ? {
-            date: moment(fav.date, 'YYYY-MM-DD'),
-            filePath: fav.filePath,
-            entry: { timestamp: fav.timestamp, text: fav.text, lineIndex: fav.lineIndex },
-          }
-          : null;
-        return;
-      }
-
       const today = moment().startOf('day');
       const notes = getAllDailyNotes();
 
@@ -1442,14 +1422,6 @@ export class JournalCaptureView extends ItemView {
       heart.setAttr('title', isFav ? t('favorites.remove') : t('favorites.add'));
       heart.setAttr('aria-pressed', String(isFav));
     });
-    // Wide layout: the favorites card is a pure snapshot of settings.favorites,
-    // so a repaint is enough (no file reads, no reconcile pass). A random pick
-    // drawn from favorites must not outlive its favorite.
-    if (this.plugin.settings.randomSource === 'favorites' && this.randomPick
-      && !this.isFavorite(this.randomPick.filePath, this.randomPick.entry.lineIndex)) {
-      this.randomPick = null;
-      void this.refreshRandomPick(false).then(() => { if (this.isWideLayout) this.paintSidePanel(false); });
-    }
     if (this.isWideLayout) this.paintSidePanel(false);
   }
 
@@ -2307,6 +2279,8 @@ export class JournalCaptureView extends ItemView {
     this.timelineMode = mode;
     this.syncReviewChrome();
     if (mode !== 'date') this.activeDate = null;
+    // The favorites page is a reading surface: no composer or stream toolbar.
+    (this.containerEl.children[1] as HTMLElement | undefined)?.toggleClass('jp-mode-favorites', mode === 'favorites');
 
     this.inlineSearchBarEl.toggle(mode === 'search');
 
@@ -2510,6 +2484,7 @@ export class JournalCaptureView extends ItemView {
     this.timelineMode = 'daily';
     this.syncReviewChrome();
     this.activeDate = null;
+    (this.containerEl.children[1] as HTMLElement | undefined)?.removeClass('jp-mode-favorites');
     this.updateTabBtnStates();
     this.syncFilterUi();
     this.inlineSearchBarEl.hide();

@@ -79,8 +79,6 @@ export interface JournalPartnerSettings {
   wideLayoutEnabled: boolean;
   /** Desktop: what the ribbon icon and startup open — the sidebar view or the main-area tab. */
   desktopOpenTarget: 'sidebar' | 'home';
-  /** Wide layout: where the random-note card draws from. */
-  randomSource: 'all' | 'favorites';
   /** Last selected share-card template and optional global signature. */
   shareCardTemplate: 'paper' | 'calendar' | 'night';
   shareCardAuthor: string;
@@ -157,7 +155,6 @@ export const DEFAULT_SETTINGS: JournalPartnerSettings = {
   autoFocusInput: true,
   wideLayoutEnabled: true,
   desktopOpenTarget: 'sidebar',
-  randomSource: 'all',
   shareCardTemplate: 'paper',
   shareCardAuthor: '',
   favorites: [],
