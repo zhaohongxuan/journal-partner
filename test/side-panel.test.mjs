@@ -139,8 +139,9 @@ test('random note retains date opening, reroll, and review actions', t => {
   });
   // Without a Markdown renderer the note falls back to plain text.
   assert.equal(root.find('jp-side-random-text')[0].text, 'Random note');
-  assert.equal(root.find('jp-side-random-date-day')[0].text, 'Oct 3, 2026');
-  assert.equal(root.find('jp-side-random-time')[0].text, '10:00');
+  assert.equal(root.find('jp-side-random-date-day')[0].text, '2026-10-03');
+  assert.equal(root.find('jp-side-random-date-sub')[0].text, '10:00');
+  assert.equal(root.find('jp-side-random-time').length, 0);
   root.find('jp-side-random-date')[0].click();
   assert.equal(root.find('jp-side-reroll').length, 0);
   root.find('jp-side-card-more')[1].click();
@@ -173,4 +174,22 @@ test('the random note is handed to the Markdown renderer when there is one', t =
   const text = root.find('jp-side-random-text')[0];
   assert.deepEqual(rendered, [text]);
   assert.equal(text.text, '');
+});
+
+test('the date chip opens the note when the view can, and hides a placeholder time', t => {
+  const calls = [];
+  const previousNow = moment.now;
+  moment.now = () => new Date('2026-11-11T12:00:00').valueOf();
+  t.after(() => { moment.now = previousNow; });
+  const root = new Element();
+  renderSidePanel(root, {
+    allTime: null, yearStats: new Map(), loading: false,
+    random: { date: moment('2026-10-03'), entry: { timestamp: '00:00', text: 'Loose note' } },
+  }, {
+    openStats() {}, openDate: () => calls.push('date'), reroll() {},
+    openRandomNote: () => calls.push('note'),
+  });
+  assert.equal(root.find('jp-side-random-date-sub').length, 0);
+  root.find('jp-side-random-date')[0].click();
+  assert.deepEqual(calls, ['note']);
 });

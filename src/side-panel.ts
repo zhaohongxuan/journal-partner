@@ -16,7 +16,7 @@ import type { Moment } from 'moment';
 
 import type { JournalEntry } from './section';
 import { getHeatmapLevel, type AllTimeStats, type YearStats } from './stats';
-import { t, timelineDayHeading } from './i18n';
+import { t } from './i18n';
 
 /** Minimum leaf width for the desktop workspace; cards shrink to 240px. */
 export const WIDE_LAYOUT_MIN_WIDTH = 800;
@@ -36,6 +36,8 @@ export interface SidePanelHandlers {
   openStats(): void;
   openDate(date: Moment): void;
   reroll(): void;
+  /** Open the random note's daily note at its line. Falls back to `openDate`. */
+  openRandomNote?(): void;
   /** Actions on the random note; a button is shown only when its handler is. */
   toggleRandomFavorite?(): void;
   shareRandom?(): void;
@@ -193,18 +195,22 @@ function renderRandomCard(
   const { date, entry } = data.random;
   const body = card.createDiv({ cls: 'jp-side-random' });
 
-  // Date chip (the day to jump to) and the note's actions share one row.
+  // Date chip: date and time; opens the daily note at this entry.
   const bar = body.createDiv({ cls: 'jp-side-random-bar' });
-  const heading = timelineDayHeading(date, moment());
   const chip = bar.createEl('button', {
     cls: 'jp-side-random-date',
-    attr: { type: 'button', 'aria-label': t('side.openDay'), title: t('side.openDay') },
+    attr: { type: 'button', 'aria-label': t('capture.openNote'), title: t('capture.openNote') },
   });
   setIcon(chip.createSpan({ cls: 'jp-side-random-date-icon' }), 'calendar-days');
-  chip.createSpan({ cls: 'jp-side-random-date-day', text: heading.title });
-  // Weekday is dropped: date + "N days ago" is what fits beside the actions.
-  chip.createSpan({ cls: 'jp-side-random-date-sub', text: heading.relative });
-  chip.addEventListener('click', () => handlers.openDate(date));
+  chip.createSpan({ cls: 'jp-side-random-date-day', text: date.format('YYYY-MM-DD') });
+  // Loose entries from untimestamped notes carry a placeholder 00:00.
+  if (entry.timestamp && entry.timestamp !== '00:00') {
+    chip.createSpan({ cls: 'jp-side-random-date-sub', text: entry.timestamp });
+  }
+  chip.addEventListener('click', () => {
+    if (handlers.openRandomNote) handlers.openRandomNote();
+    else handlers.openDate(date);
+  });
 
   const actions = bar.createDiv({ cls: 'jp-side-random-actions' });
   const action = (icon: string, label: string, run: (() => void) | undefined, active = false) => {
@@ -226,9 +232,6 @@ function renderRandomCard(
   action('share-2', t('share.open'), handlers.shareRandom ? () => handlers.shareRandom?.() : undefined);
   action('copy', t('common.copy'), handlers.copyRandom ? () => handlers.copyRandom?.() : undefined);
 
-  if (entry.timestamp && entry.timestamp !== '00:00') {
-    body.createDiv({ cls: 'jp-side-random-time', text: entry.timestamp });
-  }
   const text = body.createDiv({ cls: 'jp-side-random-text' });
   if (handlers.renderRandom) handlers.renderRandom(text);
   else text.setText(entry.text);

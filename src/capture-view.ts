@@ -1121,6 +1121,10 @@ export class JournalCaptureView extends ItemView {
           const pick = this.randomPick;
           if (pick) this.shareEntry(this.pickDay(pick), pick.entry);
         },
+        openRandomNote: () => {
+          const pick = this.randomPick;
+          if (pick) void this.openEntryInNote(pick.filePath, pick.entry);
+        },
         copyRandom: () => {
           if (this.randomPick) void this.copyEntry(this.randomPick.entry);
         },
@@ -3714,6 +3718,30 @@ export class JournalCaptureView extends ItemView {
     });
     setIcon(btn, 'crosshair');
     btn.addEventListener('click', () => void this.openDailyNoteByDate(day.date));
+  }
+
+  /** Open the daily note holding `entry`, with the cursor on its line. */
+  private async openEntryInNote(filePath: string, entry: JournalEntry): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(filePath);
+    if (!(file instanceof TFile)) {
+      new Notice(t('notice.fileNotFound'));
+      return;
+    }
+    let line = 0;
+    try {
+      const content = await this.app.vault.cachedRead(file);
+      const section = findSection(content, this.plugin.settings.targetHeading, this.plugin.settings.headingLevel);
+      // Entry line indices count from the section start, like the task toggle.
+      if (section) line = content.slice(0, section.from).split('\n').length - 1 + entry.lineIndex;
+    } catch (err) {
+      console.error('[Journal Partner] locate entry failed', err);
+    }
+    try {
+      await this.app.workspace.getLeaf(false).openFile(file, { active: true, eState: { line } });
+    } catch (err) {
+      console.error('[Journal Partner] open daily note failed', err);
+      new Notice(t('notice.openFailed'));
+    }
   }
 
   /** Open the daily note for `date` in a new center tab. */

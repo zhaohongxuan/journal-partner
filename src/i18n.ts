@@ -1085,5 +1085,5 @@ export function timelineDayHeading(date: Moment, today: Moment) {
     : dayOffset === -1 ? t('timeline.yesterday')
     : dayOffset === 1 ? t('timeline.tomorrow')
     : t(dayOffset < 0 ? 'timeline.daysAgo' : 'timeline.daysLater', { n: Math.abs(dayOffset) });
-  return { title: formatDate(date), detail: `${weekdayShort(date.day())} ${relative}`, relative };
+  return { title: formatDate(date), detail: `${weekdayShort(date.day())} ${relative}` };
 }

@@ -3496,10 +3496,9 @@ body.is-mobile .jp-tab-bar {
   font-variant-numeric: tabular-nums;
 }
 .jp-side-random-date-sub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: color-mix(in srgb, var(--jp-tl-dot) 70%, var(--text-muted));
-  font-size: 11.5px;
+  color: color-mix(in srgb, var(--jp-tl-dot) 75%, var(--text-muted));
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 .jp-side-random-actions {
   display: flex;
@@ -3524,14 +3523,6 @@ body.is-mobile .jp-tab-bar {
 }
 .jp-side-random .jp-side-random-action.is-active svg {
   fill: currentColor;
-}
-.jp-side-random-time {
-  display: inline-block;
-  margin-bottom: 4px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
 }
 /* Rendered Markdown. Long notes fade out instead of a line clamp, which
    would cut through images and lists. */
