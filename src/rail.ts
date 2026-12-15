@@ -22,6 +22,31 @@ export const RAIL_TAG_PREVIEW_COUNT = 12;
 
 export type LayoutTier = 'compact' | 'wide' | 'full';
 
+/** How the desktop navigation is arranged; see `navOrientation` in the settings. */
+export type NavOrientation = 'horizontal' | 'vertical';
+
+/**
+ * Whether the navigation moves into the left rail.
+ *
+ * The rail is a column of the multi-column tiers, so a vertical navigation
+ * only exists once the view is wide enough for one; the single-column layout
+ * always keeps the horizontal bar on top.
+ */
+export function usesVerticalNav(tier: LayoutTier, orientation: NavOrientation): boolean {
+  return orientation === 'vertical' && tier !== 'compact';
+}
+
+/**
+ * Whether the left rail is shown at all.
+ *
+ * It carries the navigation when that is vertical, and the calendar plus the
+ * tag list once the rail is a real column — the latter whatever direction the
+ * navigation takes.
+ */
+export function showsRail(tier: LayoutTier, orientation: NavOrientation): boolean {
+  return usesVerticalNav(tier, orientation) || tier === 'full';
+}
+
 /**
  * Pick the layout tier for a view width.
  *

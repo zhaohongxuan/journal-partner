@@ -98,7 +98,9 @@ import {
   renderRailCalendar,
   renderRailTags,
   resolveLayoutTier,
+  showsRail,
   sortRailTags,
+  usesVerticalNav,
   type LayoutTier,
   type RailTag,
 } from './rail';
@@ -437,8 +439,9 @@ export class JournalCaptureView extends ItemView {
     root.addClass('jp-capture-root');
     this.applyTimelineTheme();
 
-    // Navigation: a horizontal bar on mobile; desktop moves it into the left
-    // rail (see setupResponsiveLayout).
+    // Navigation: a horizontal bar on mobile; on desktop it moves into the
+    // left rail only when the direction setting is vertical and the view is
+    // wide enough to have one (see syncNavigation).
     this.buildTabBar(root as HTMLElement);
     this.railEl = (root as HTMLElement).createDiv({ cls: 'jp-rail' });
     this.railCalEl = this.railEl.createDiv({ cls: 'jp-rail-section' });
@@ -790,16 +793,8 @@ export class JournalCaptureView extends ItemView {
     const win = this.containerEl.ownerDocument.defaultView;
     if (win) this.registerDomEvent(win, 'resize', () => this.scheduleLayoutUpdate());
 
-    // Desktop navigation always stands in the left rail, at every width: an
-    // icon strip in one- and two-column layouts, a labelled list in the full
-    // one. Mobile never gets here and keeps the horizontal bar.
-    const root = this.containerEl.children[1] as HTMLElement | undefined;
-    if (root && this.railEl) {
-      this.railEl.prepend(this.tabBarEl);
-      this.railEl.show();
-      root.addClass('jp-has-rail');
-    }
-
+    // Where the navigation lives is decided per layout pass (see
+    // syncNavigation): it follows both the tier and the orientation setting.
     this.applyResponsiveLayout();
     // Refresh the calendar at day/month boundaries even when no note changes.
     let calendarDay = moment().format('YYYY-MM-DD');
@@ -830,11 +825,14 @@ export class JournalCaptureView extends ItemView {
   }
 
   private applyResponsiveLayout(): void {
+    // Mobile keeps the horizontal bar on top and never grows a rail.
+    if (Platform.isMobile) return;
     const root = this.containerEl.children[1] as HTMLElement | undefined;
     if (!root) return;
 
     const tier = this.resolveTier();
     const wide = tier !== 'compact';
+    this.syncNavigation(root, tier);
     // Bound the navigation's own scroller to this leaf, including short split
     // panes and popouts; the timeline's grid row may be much taller.
     if (root.clientHeight > 0) root.style.setProperty('--jp-workspace-height', `${root.clientHeight}px`);
@@ -867,6 +865,32 @@ export class JournalCaptureView extends ItemView {
       this.paintRail();
     }
     this.syncStatsExpanded();
+  }
+
+  /**
+   * Put the navigation where the layout and the setting say it belongs: in
+   * the left rail when the user asked for a vertical one and the view is wide
+   * enough to have a rail, on top of the columns otherwise. The rail itself
+   * stays for the calendar and the tag list once it is a real column, whatever
+   * direction the navigation takes.
+   */
+  private syncNavigation(root: HTMLElement, tier: LayoutTier): void {
+    if (!this.railEl) return;
+    const orientation = this.plugin.settings.navOrientation;
+    const vertical = usesVerticalNav(tier, orientation);
+    const rail = showsRail(tier, orientation);
+
+    if (vertical) {
+      if (this.tabBarEl.parentElement !== this.railEl) this.railEl.prepend(this.tabBarEl);
+    } else if (this.tabBarEl.parentElement !== root) {
+      root.insertBefore(this.tabBarEl, root.firstChild);
+    }
+
+    if (rail) this.railEl.show();
+    else this.railEl.hide();
+    root.toggleClass('jp-has-rail', rail);
+    root.toggleClass('jp-nav-vertical', vertical);
+    root.toggleClass('jp-nav-horizontal', !vertical);
   }
 
   private resolveTier(): LayoutTier {
