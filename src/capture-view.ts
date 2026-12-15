@@ -1989,6 +1989,7 @@ export class JournalCaptureView extends ItemView {
   private setTimelineMode(mode: 'daily' | 'search' | 'tag' | 'review' | 'favorites') {
     const prev = this.timelineMode;
     this.timelineMode = mode;
+    this.syncReviewChrome();
 
     this.inlineSearchBarEl.toggle(mode === 'search');
 
@@ -2088,6 +2089,21 @@ export class JournalCaptureView extends ItemView {
     this.setTimelineMode('daily');
   }
 
+  /**
+   * The random-review page is for reading: the composer card and the two
+   * planning cards (habits + today's TODO) fold away so only the random day's
+   * notes remain. Every other mode brings them back.
+   *
+   * A root class does the hiding instead of inline `display`: the composer and
+   * both cards manage their own visibility elsewhere, and the planning wrapper
+   * is moved between the compact column and the desktop side panel, so a CSS
+   * rule keeps working across all of those paths.
+   */
+  private syncReviewChrome(): void {
+    const root = this.containerEl.children[1] as HTMLElement | undefined;
+    root?.toggleClass('jp-review-reading', this.timelineMode === 'review');
+  }
+
   /** Build the inline search bar shown above the toolbar in search mode. */
   private buildInlineSearchBar(root: HTMLElement) {
     const bar = root.createDiv({ cls: 'jp-timeline-inline-search' });
@@ -2168,6 +2184,7 @@ export class JournalCaptureView extends ItemView {
     // A full rebuild always restores the daily timeline — search/review are
     // snapshots that are cleared by setTimelineMode instead.
     this.timelineMode = 'daily';
+    this.syncReviewChrome();
     this.updateTabBtnStates();
     this.inlineSearchBarEl.hide();
     if (this.searchDebounceTimer !== null) {
@@ -3419,6 +3436,8 @@ export class JournalCaptureView extends ItemView {
   public focusInputOnOpen(force = false): void {
     if (!this.plugin.settings.autoFocusInput) return;
     if (this.currentTab !== 'capture') return;
+    // The random-review page folds the input away — nothing to focus.
+    if (this.timelineMode === 'review') return;
 
     // On desktop the view often lives in a sidebar that stays restored in the
     // background. Only take focus when it's the active leaf, or when the open
@@ -3865,13 +3884,17 @@ class CaptureComposer extends Component {
   private submitLabel!: HTMLSpanElement;
   private taskBtn!: HTMLButtonElement;
   private isTaskMode = false;
-  // Quick-tag picker (preset tags in the input card's left button row)
-  private tagBtn!: HTMLButtonElement;
+  // Tag picker — opened from the "+" that follows the chips, so the card has
+  // a single tag entry point at the top-left.
   private tagPickerEl!: HTMLElement;
   private tagPickerActive = false;
   /** Tags selected for the entry being composed, shown as chips above the textarea. */
   private selectedTags: string[] = [];
   private tagChipsRowEl!: HTMLElement;
+  /** Chips row plus the picker hanging below it — the picker's positioning context. */
+  private tagBarEl!: HTMLElement;
+  /** "+" button after the chips; opens the picker. Rebuilt with the row. */
+  private tagAddBtnEl!: HTMLButtonElement;
 
   // Pending images — attached to the entry, previewed below the textarea,
   // appended at the END of the text on submit.
@@ -3931,8 +3954,13 @@ class CaptureComposer extends Component {
 
   onload(): void {
     this.buildInputCard(this.root);
+    // The panel overlaps the editor, so it closes on any click outside itself
+    // (and outside its "+" toggle) — not just outside the whole card.
     this.registerDomEvent(this.root.ownerDocument, 'click', evt => {
-      if (this.tagPickerActive && !this.inputCardEl.contains(evt.target as Node)) this.toggleTagPicker();
+      if (!this.tagPickerActive) return;
+      const target = evt.target as Node;
+      if (this.tagPickerEl.contains(target) || this.tagAddBtnEl?.contains(target)) return;
+      this.toggleTagPicker();
     });
   }
 
@@ -3950,10 +3978,13 @@ class CaptureComposer extends Component {
     this.inputCardEl = root.createDiv({ cls: 'jp-capture-card' });
 
     const inputWrapper = this.inputCardEl.createDiv({ cls: 'jp-capture-input-wrapper' });
-    this.tagChipsRowEl = inputWrapper.createDiv({ cls: 'jp-tag-chips' });
+    // Chips row + picker share one positioning context, so the picker drops
+    // straight below the chips instead of below the whole input.
+    this.tagBarEl = inputWrapper.createDiv({ cls: 'jp-tag-bar' });
+    this.tagChipsRowEl = this.tagBarEl.createDiv({ cls: 'jp-tag-chips' });
     this.resetSelectedTags();
 
-    this.tagPickerEl = inputWrapper.createDiv({ cls: 'jp-tag-picker' });
+    this.tagPickerEl = this.tagBarEl.createDiv({ cls: 'jp-tag-picker' });
     this.buildTagPickerItems();
     this.tagPickerEl.hide();
 
@@ -3975,6 +4006,7 @@ class CaptureComposer extends Component {
         target !== this.inputCardEl &&
         target !== inputWrapper &&
         target !== this.input.el &&
+        target !== this.tagBarEl &&
         target !== this.tagChipsRowEl &&
         target !== this.pendingImagesRowEl
       ) return;
@@ -4572,15 +4604,6 @@ class CaptureComposer extends Component {
     const actions = this.inputCardEl.createDiv({ cls: 'jp-capture-actions' });
 
     const buttonRow = actions.createDiv({ cls: 'jp-capture-button-row' });
-    this.tagBtn = buttonRow.createEl('button', {
-      cls: 'jp-capture-tag-btn',
-      attr: { 'aria-label': t('capture.insertTag') },
-    });
-    setIcon(this.tagBtn, 'tag');
-    this.tagBtn.addEventListener('click', evt => {
-      evt.stopPropagation();
-      this.toggleTagPicker();
-    });
 
     // Random-quote button — pulls one highlight from WeRead and inserts it
     // into the textarea (the "golden sentence" shortcut). Ctrl/Cmd+click (or
@@ -5282,7 +5305,11 @@ class CaptureComposer extends Component {
 
   // ── Quick-tag picker ────────────────────────────────────────────────────
 
-  /** Re-render the preset-tag items inside the picker from settings. */
+  /**
+   * Re-render the picker from settings: the preset tags to toggle, and a row
+   * for typing a tag that isn't in the list. The new tag is only used for the
+   * entry being composed — nothing is written to the preset tags.
+   */
   private buildTagPickerItems() {
     this.tagPickerEl.empty();
 
@@ -5301,44 +5328,91 @@ class CaptureComposer extends Component {
       this.toggleTagPicker();
     });
 
+    const list = this.tagPickerEl.createDiv({ cls: 'jp-tag-picker-list' });
+
     // Skip empty entries — a tag the user typed then cleared shouldn't show
     // as a blank row in the picker.
     const tags = (this.plugin.settings.presetTags ?? []).filter(t => t.trim().length > 0);
     if (tags.length === 0) {
-      this.tagPickerEl.createDiv({
+      list.createDiv({
         cls: 'jp-tag-picker-empty',
         text: t('capture.noPresetTags'),
       });
-      return;
     }
     for (const rawTag of tags) {
       // Same normalisation as togglePresetTag, so the selected highlight
       // matches even when the setting value omits the leading #.
       const tag = rawTag.startsWith('#') ? rawTag : `#${rawTag}`;
-      const item = this.tagPickerEl.createDiv({
-        cls: 'jp-tag-picker-item' + (this.selectedTags.includes(tag) ? ' is-selected' : ''),
+      const selected = this.selectedTags.includes(tag);
+      const item = list.createDiv({
+        cls: 'jp-tag-picker-item' + (selected ? ' is-selected' : ''),
+        attr: { role: 'button', 'aria-pressed': String(selected) },
       });
       const icon = item.createSpan({ cls: 'jp-tag-picker-item-icon' });
-      setIcon(icon, 'tag');
+      setIcon(icon, selected ? 'check' : 'tag');
       const text = item.createSpan({ cls: 'jp-tag-picker-item-text' });
       text.setText(tag);
       item.addEventListener('click', () => {
         this.togglePresetTag(tag);
       });
     }
+
+    // New tag — the one thing the `#` button could never do.
+    const add = this.tagPickerEl.createDiv({ cls: 'jp-tag-picker-add' });
+    setIcon(add.createSpan({ cls: 'jp-tag-picker-add-icon' }), 'plus');
+    const input = add.createEl('input', {
+      cls: 'jp-tag-picker-add-input',
+      attr: {
+        type: 'text',
+        placeholder: t('capture.addTagPlaceholder'),
+        'aria-label': t('capture.addTag'),
+        maxlength: '80',
+      },
+    });
+    const commit = () => {
+      const raw = input.value;
+      const tag = normalizeTag(raw);
+      input.value = '';
+      if (!tag) {
+        if (raw.trim().length > 0) new Notice(t('capture.invalidTag', { tag: raw.trim() }));
+        return;
+      }
+      // Already on the entry (preset or custom)? Nothing to add.
+      if (this.selectedTags.includes(tag)) return;
+      this.selectedTags.push(tag);
+      this.refreshTagChips();
+      // Keep the picker open so several tags can be added in a row; its
+      // preset list and chips are already up to date.
+    };
+    input.addEventListener('keydown', (evt) => {
+      // Keep the card's own shortcuts (submit, autocomplete) out of this field.
+      evt.stopPropagation();
+      if (evt.isComposing) return;
+      if (evt.key === 'Enter') {
+        evt.preventDefault();
+        commit();
+      } else if (evt.key === 'Escape') {
+        evt.preventDefault();
+        this.toggleTagPicker();
+      }
+    });
+    input.addEventListener('click', (evt) => evt.stopPropagation());
   }
 
   /** Toggle the picker's visibility; re-syncs items in case settings changed. */
   private toggleTagPicker() {
     this.tagPickerActive = !this.tagPickerActive;
+    this.tagAddBtnEl?.setAttr('aria-expanded', String(this.tagPickerActive));
     if (this.tagPickerActive) {
       // Rebuild so newly-added settings tags appear without reloading.
       this.buildTagPickerItems();
       this.tagPickerEl.show();
-      this.tagBtn.addClass('is-active');
+      this.tagAddBtnEl?.addClass('is-active');
+      // Type-first: the new-tag row is the reason to open this panel.
+      this.tagPickerEl.querySelector<HTMLInputElement>('.jp-tag-picker-add-input')?.focus();
     } else {
       this.tagPickerEl.hide();
-      this.tagBtn.removeClass('is-active');
+      this.tagAddBtnEl?.removeClass('is-active');
     }
   }
 
@@ -5358,7 +5432,26 @@ class CaptureComposer extends Component {
       this.selectedTags.push(tag);
     }
     this.refreshTagChips();
+    this.refreshTagPickerKeepingDraft();
+  }
+
+  /**
+   * Rebuild the open picker's list without losing what the user has typed in
+   * the new-tag row (a rebuild replaces that input).
+   */
+  private refreshTagPickerKeepingDraft() {
+    const before = this.tagPickerEl.querySelector<HTMLInputElement>('.jp-tag-picker-add-input');
+    if (!before) {
+      this.buildTagPickerItems();
+      return;
+    }
+    const draft = before.value;
+    const hadFocus = before.ownerDocument.activeElement === before;
     this.buildTagPickerItems();
+    const after = this.tagPickerEl.querySelector<HTMLInputElement>('.jp-tag-picker-add-input');
+    if (!after) return;
+    after.value = draft;
+    if (hadFocus) after.focus();
   }
 
   /** Re-render the chips row above the textarea from `selectedTags`. */
@@ -5378,6 +5471,24 @@ class CaptureComposer extends Component {
         this.togglePresetTag(tag);
       });
     }
+
+    // Follows the chips: the single entry point for tags. It opens the
+    // picker, where presets are toggled and new tags are typed. Icon-only —
+    // the tooltip names it.
+    this.tagAddBtnEl = this.tagChipsRowEl.createEl('button', {
+      cls: 'jp-tag-add' + (this.tagPickerActive ? ' is-active' : ''),
+      attr: {
+        type: 'button',
+        'aria-label': t('capture.tagPickerTitle'),
+        'aria-expanded': String(this.tagPickerActive),
+        title: t('capture.tagPickerTitle'),
+      },
+    });
+    setIcon(this.tagAddBtnEl, 'plus');
+    this.tagAddBtnEl.addEventListener('click', (evt) => {
+      evt.stopPropagation();
+      this.toggleTagPicker();
+    });
   }
 
   /**
@@ -5529,6 +5640,8 @@ class CaptureComposer extends Component {
 
       this.input.clear();
       this.lastQuoteRange = null;
+      // The panel showed the previous entry's selection — start the next one clean.
+      if (this.tagPickerActive) this.toggleTagPicker();
       this.resetSelectedTags();
       // Free object URLs for any deferred local images (already saved above).
       for (const img of this.pendingImages) {

@@ -61,6 +61,7 @@ import { HABIT_ICON_CHOICES, makeHabit } from './habits';
 import { clearQuoteMemo } from './quotes';
 import { setLanguage, t } from './i18n';
 import { getTimestampFormats, getTimestampPattern, timestampToSeconds, validateTimestampFormat } from './time-format';
+import { findOrphanDefaultTags, removeDefaultTag, renameDefaultTag, toTagToken } from './default-tags';
 import { registerStartupOpen } from './startup';
 
 // ── CM6 utilities ───────────────────────────────────────────────────────────
@@ -1222,8 +1223,23 @@ class JournalPartnerSettingTab extends PluginSettingTab {
             .setPlaceholder('#log/fitness')
             .setValue(tag)
             .onChange(async value => {
-              this.plugin.settings.presetTags[index] = value.trim();
+              // Read the stored value rather than the closure's `tag`: rows
+              // are only rebuilt when the list length changes, so the closure
+              // may hold an older token.
+              const previous = this.plugin.settings.presetTags[index] ?? '';
+              const next = value.trim();
+              this.plugin.settings.presetTags[index] = next;
+              // A default tag follows its preset. Without this the old token
+              // stays in `defaultTags` as a hidden leftover the settings tab
+              // cannot show or switch off, yet the capture input keeps
+              // re-seeding it.
+              const defaultsChanged = renameDefaultTag(this.plugin.settings.defaultTags, previous, next);
               await this.plugin.saveSettings();
+              // The chip list reads `presetTags` live, so redraw it on every
+              // edit; only re-seed open capture views when the default
+              // selection itself moved, so typing doesn't disturb a draft.
+              this.renderDefaultTagToggles();
+              if (defaultsChanged) this.plugin.refreshDefaultTagsOnCaptureViews();
             }),
         )
         .addExtraButton(btn =>
@@ -1231,19 +1247,15 @@ class JournalPartnerSettingTab extends PluginSettingTab {
             .setIcon('trash')
             .setTooltip(t('settings.deleteTagTooltip'))
             .onClick(() => {
-              const removedTag = tag.startsWith('#') ? tag : `#${tag}`;
+              const removedTag = toTagToken(this.plugin.settings.presetTags[index] ?? '');
               this.plugin.settings.presetTags.splice(index, 1);
               if (this.plugin.settings.presetTags.length === 0) {
                 this.plugin.settings.presetTags.push('');
               }
+              // Keep defaultTags in sync — a deleted preset tag can no
+              // longer be a default, so drop it from the selection too.
+              removeDefaultTag(this.plugin.settings.defaultTags, removedTag);
               void this.plugin.saveSettings().then(() => {
-                // Keep defaultTags in sync — a deleted preset tag can no
-                // longer be a default, so drop it from the selection too.
-                const dIdx = this.plugin.settings.defaultTags.indexOf(removedTag);
-                if (dIdx !== -1) {
-                  this.plugin.settings.defaultTags.splice(dIdx, 1);
-                  void this.plugin.saveSettings();
-                }
                 this.renderPresetTagInputs();
                 this.renderDefaultTagToggles();
                 this.plugin.refreshDefaultTagsOnCaptureViews();
@@ -1258,6 +1270,10 @@ class JournalPartnerSettingTab extends PluginSettingTab {
    * tag is a chip; clicking toggles it in/out of `settings.defaultTags`.
    * Selected chips are highlighted — reads like a multi-select of tags
    * instead of a row of toggles.
+   *
+   * Defaults whose preset tag is gone (renamed or deleted before the sync
+   * above existed) are rendered too, as warning chips: they are still applied
+   * to every entry, so the user must be able to see and remove them.
    */
   private renderDefaultTagToggles(): void {
     this.defaultTagListEl.empty();
@@ -1266,18 +1282,19 @@ class JournalPartnerSettingTab extends PluginSettingTab {
       .map(t => t.trim())
       .filter(t => t.length > 0);
 
+    const defaults = new Set(
+      (this.plugin.settings.defaultTags ?? []).map(toTagToken).filter(Boolean),
+    );
+
     if (presetTags.length === 0) {
       this.defaultTagListEl.createDiv({
         cls: 'jp-settings-empty-hint',
         text: t('settings.noPresetTags'),
       });
-      return;
     }
 
-    const defaults = new Set(this.plugin.settings.defaultTags ?? []);
-
     for (const rawTag of presetTags) {
-      const tag = rawTag.startsWith('#') ? rawTag : `#${rawTag}`;
+      const tag = toTagToken(rawTag);
       const isSelected = defaults.has(tag);
       const chip = this.defaultTagListEl.createDiv({
         cls: 'jp-settings-tag-chip' + (isSelected ? ' is-selected' : ''),
@@ -1292,13 +1309,31 @@ class JournalPartnerSettingTab extends PluginSettingTab {
       // re-render + capture-view refresh happen after it resolves.
       chip.addEventListener('click', () => {
         const list = this.plugin.settings.defaultTags ?? [];
-        const idx = list.indexOf(tag);
+        const idx = list.findIndex(raw => toTagToken(raw) === tag);
         if (idx === -1) {
           list.push(tag);
         } else {
           list.splice(idx, 1);
         }
         this.plugin.settings.defaultTags = list;
+        void this.plugin.saveSettings().then(() => {
+          this.renderDefaultTagToggles();
+          this.plugin.refreshDefaultTagsOnCaptureViews();
+        });
+      });
+    }
+
+    // Leftover defaults with no preset tag behind them — click to drop them.
+    for (const tag of findOrphanDefaultTags(presetTags, this.plugin.settings.defaultTags ?? [])) {
+      const chip = this.defaultTagListEl.createDiv({
+        cls: 'jp-settings-tag-chip is-selected is-orphan',
+        attr: { title: t('settings.defaultTagOrphanTooltip') },
+      });
+      chip.createSpan({ cls: 'jp-settings-tag-chip-text', text: tag });
+      const warn = chip.createSpan({ cls: 'jp-settings-tag-chip-check' });
+      setIcon(warn, 'alert-triangle');
+      chip.addEventListener('click', () => {
+        removeDefaultTag(this.plugin.settings.defaultTags, tag);
         void this.plugin.saveSettings().then(() => {
           this.renderDefaultTagToggles();
           this.plugin.refreshDefaultTagsOnCaptureViews();
