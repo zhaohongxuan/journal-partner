@@ -530,6 +530,41 @@
   height: 13px;
 }
 
+/* ── Tag bar: chips + "+" toggle, with the picker dropping below ─────────── */
+.jp-tag-bar {
+  position: relative;
+}
+.jp-tag-add {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px !important;
+  height: 22px !important;
+  padding: 0 !important;
+  border-radius: 50%;
+  border: 1px dashed var(--background-modifier-border) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.jp-tag-add:hover {
+  color: var(--jp-tl-dot);
+  border-color: color-mix(in srgb, var(--jp-tl-dot) 40%, transparent) !important;
+}
+.jp-tag-add.is-active {
+  color: var(--jp-tl-dot);
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--jp-tl-dot) 40%, transparent) !important;
+  background: color-mix(in srgb, var(--jp-tl-dot) 10%, transparent) !important;
+}
+.jp-tag-add svg {
+  width: 13px;
+  height: 13px;
+}
+
 /* ── Pending-image strip (below the textarea) ───────────────────────────── */
 .jp-pending-images {
   display: flex;
@@ -649,63 +684,35 @@
   flex: 1;
 }
 
-/* ── Preset-tag picker ──────────────────────────────────────────────────── */
-/* Position the picker by the capture action row. */
+/* ── Tag picker (opened from the "+" after the chips) ──────────────────── */
+/* Drops below its container: the chips row in the capture card, the tags
+   section in the edit modal. */
 .jp-tag-picker {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  min-width: 200px;
-  max-width: 280px;
-  background: var(--background-secondary);
+  min-width: 220px;
+  max-width: min(320px, 100%);
+  background: var(--background-primary);
   border: 1px solid var(--background-modifier-border);
-  border-radius: 8px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
-  padding: 4px;
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18), 0 1px 3px rgba(0, 0, 0, 0.08);
+  padding: 6px;
   z-index: 1000;
 }
 
-.jp-tag-picker-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 0.9em;
-  color: var(--text-normal);
-  transition: background-color 0.15s ease;
-}
-.jp-tag-picker-item:hover {
-  background-color: var(--background-modifier-hover);
-}
-.jp-tag-picker-item.is-selected {
-  background-color: color-mix(in srgb, var(--jp-tl-dot) 14%, transparent);
-  color: var(--jp-tl-dot);
-  font-weight: 600;
-}
-.jp-tag-picker-item.is-selected .jp-tag-picker-item-icon {
-  opacity: 1;
-}
-.jp-tag-picker-item-icon {
-  opacity: 0.6;
-  font-size: 0.85em;
-  flex-shrink: 0;
-}
-.jp-tag-picker-item-text {
-  word-break: break-all;
-}
 .jp-tag-picker-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 4px 6px;
+  padding: 2px 2px 6px 8px;
   border-bottom: 1px solid var(--background-modifier-border);
   margin-bottom: 4px;
 }
 .jp-tag-picker-title {
-  font-size: 0.85em;
+  font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--text-muted);
 }
 .jp-tag-picker-close {
@@ -732,10 +739,89 @@
   width: 14px;
   height: 14px;
 }
+
+.jp-tag-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 2px 0;
+}
+.jp-tag-picker-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-normal);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.jp-tag-picker-item:hover {
+  background-color: var(--background-modifier-hover);
+}
+.jp-tag-picker-item.is-selected {
+  background-color: color-mix(in srgb, var(--jp-tl-dot) 14%, transparent);
+  color: var(--jp-tl-dot);
+  font-weight: 600;
+}
+.jp-tag-picker-item-icon {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.55;
+  flex-shrink: 0;
+}
+.jp-tag-picker-item-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.jp-tag-picker-item.is-selected .jp-tag-picker-item-icon {
+  opacity: 1;
+}
+.jp-tag-picker-item-text {
+  word-break: break-all;
+}
 .jp-tag-picker-empty {
-  padding: 8px 10px;
-  font-size: 0.85em;
+  padding: 8px;
+  font-size: 12px;
   color: var(--text-muted);
+}
+
+/* New-tag row — the bottom edge of the panel. */
+.jp-tag-picker-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 6px 8px 2px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+.jp-tag-picker-add-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.jp-tag-picker-add-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.jp-tag-picker-add-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-normal);
+  font-size: 13px;
+  padding: 2px 0;
+}
+.jp-tag-picker-add-input::placeholder {
+  color: var(--text-faint);
 }
 
 .jp-capture-button-row {
@@ -748,8 +834,7 @@
 .jp-capture-mic-btn,
 .jp-capture-clear-btn,
 .jp-capture-task-btn,
-.jp-capture-quote-btn,
-.jp-capture-tag-btn {
+.jp-capture-quote-btn {
   background: transparent !important;
   border: none !important;
   outline: none !important;
@@ -773,12 +858,7 @@
 .jp-capture-mic-btn:hover,
 .jp-capture-clear-btn:hover,
 .jp-capture-task-btn:hover,
-.jp-capture-quote-btn:hover,
-.jp-capture-tag-btn:hover {
-  color: var(--jp-tl-dot) !important;
-  background-color: color-mix(in srgb, var(--jp-tl-dot) 10%, transparent) !important;
-}
-.jp-capture-tag-btn.is-active {
+.jp-capture-quote-btn:hover {
   color: var(--jp-tl-dot) !important;
   background-color: color-mix(in srgb, var(--jp-tl-dot) 10%, transparent) !important;
 }
@@ -2695,6 +2775,18 @@ body.is-mobile .jp-tab-bar {
   align-items: center;
   opacity: 0.9;
 }
+/* A default tag whose preset tag is gone: still applied, but removable. */
+.jp-settings-tag-chip.is-orphan {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--text-warning) 55%, transparent);
+  background: color-mix(in srgb, var(--text-warning) 12%, transparent);
+  color: var(--text-warning);
+  font-weight: 600;
+}
+.jp-settings-tag-chip.is-orphan:hover {
+  border-color: var(--text-warning);
+  color: var(--text-warning);
+}
 .jp-settings-tag-row {
   display: flex;
   align-items: center;
@@ -2770,6 +2862,18 @@ body.is-mobile .jp-tab-bar {
 .jp-layout-wide .jp-side-panel .jp-today-todos {
   margin: 0;
   padding: 15px 16px;
+}
+
+/* ── Random-review page: notes only ───────────────────────────────────────
+   The dice page is for reading, so the composer and both planning cards fold
+   away and only the random day's entries remain. The view toggles the root
+   class (see syncReviewChrome); `!important` beats the cards' own show/hide
+   and the wide layout's flex wrapper, so both layouts behave the same. */
+.jp-capture-root.jp-review-reading .jp-capture-card,
+.jp-capture-root.jp-review-reading .jp-planning-widgets,
+.jp-capture-root.jp-review-reading .jp-timeline-habit-toggle,
+.jp-capture-root.jp-review-reading .jp-timeline-todo-toggle {
+  display: none !important;
 }
 
 /* The wide workspace provides navigation through its sidebar cards. */
