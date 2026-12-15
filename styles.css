@@ -3463,26 +3463,26 @@ body.is-mobile .jp-tab-bar {
   gap: 6px;
   margin-bottom: 8px;
 }
-/* The day reads as a tinted chip in the timestamp colours. */
+/* The day reads as accent text — no chip — and underlines on hover. */
 .jp-side-random .jp-side-random-date {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   min-width: 0;
-  height: 28px;
-  padding: 0 10px 0 8px;
+  height: 24px;
+  padding: 0;
   border: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--jp-tl-dot) 11%, transparent);
+  background: transparent;
   box-shadow: none;
   color: var(--jp-tl-dot);
   font-size: 12.5px;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.15s ease;
 }
 .jp-side-random .jp-side-random-date:hover {
-  background: color-mix(in srgb, var(--jp-tl-dot) 18%, transparent);
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .jp-side-random-date-icon {
   display: inline-flex;
@@ -3911,4 +3911,34 @@ body.is-mobile .jp-tab-bar {
     font-size: 14.5px;
     line-height: 1.8;
   }
+}
+
+/* Hearts are a bare outline / filled icon: no button box in any state.
+   Obsidian paints a background on `.clickable-icon.is-active`. */
+.jp-entry-actions .jp-fav-icon,
+.jp-entry-actions .jp-fav-icon:hover,
+.jp-entry-actions .jp-fav-icon.is-active,
+.jp-side-random .jp-side-random-action,
+.jp-side-random .jp-side-random-action:hover,
+.jp-side-random .jp-side-random-action.is-active,
+.jp-fav-card .jp-fav-card-action,
+.jp-fav-card .jp-fav-card-action:hover,
+.jp-fav-card .jp-fav-card-action.is-active {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  outline: none;
+}
+.jp-entry-actions .jp-fav-icon:focus-visible,
+.jp-side-random .jp-side-random-action:focus-visible,
+.jp-fav-card .jp-fav-card-action:focus-visible {
+  outline: 2px solid var(--jp-tl-dot);
+  outline-offset: -2px;
+}
+.jp-fav-board .jp-fav-board-refresh.clickable-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 8px;
+  color: var(--text-muted);
 }

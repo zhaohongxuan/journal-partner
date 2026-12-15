@@ -36,6 +36,8 @@ export interface FavoritesBoardHandlers {
   remove(card: FavoriteCard): Promise<void>;
   /** Persist the favorite again after an undo. */
   restore(card: FavoriteCard): Promise<void>;
+  /** Re-read the favorites from the notes. */
+  refresh?(): void;
 }
 
 /** Cards rendered per page before "show more". */
@@ -125,6 +127,14 @@ export class FavoritesBoard {
       this.limit = FAVORITES_PAGE_SIZE;
       this.render();
     });
+    if (handlers.refresh) {
+      const refresh = controls.createEl('button', {
+        cls: 'clickable-icon jp-fav-board-refresh',
+        attr: { type: 'button', 'aria-label': t('favorites.refresh'), title: t('favorites.refresh') },
+      });
+      setIcon(refresh, 'refresh-cw');
+      refresh.addEventListener('click', () => handlers.refresh?.());
+    }
 
     this.countsEl = this.el.createDiv({ cls: 'jp-fav-board-counts', attr: { 'aria-live': 'polite' } });
     this.gridEl = this.el.createDiv({ cls: 'jp-fav-board-grid' });
@@ -133,6 +143,10 @@ export class FavoritesBoard {
   setCards(cards: FavoriteCard[]): void {
     this.cards = cards;
     this.render();
+  }
+
+  currentQuery(): string {
+    return this.query;
   }
 
   /** Search for `query` (e.g. `#tag`), replacing what was typed. */

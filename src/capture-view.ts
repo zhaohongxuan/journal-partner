@@ -1420,11 +1420,11 @@ export class JournalCaptureView extends ItemView {
 
   /**
    * Re-sync every rendered heart in this view from current settings.
-   * @param external the list changed in another view, so a favorites page
-   *   showing here is out of date and reloads.
+   * @param reloadBoard the list changed somewhere other than this view's
+   *   favorites page, so a favorites page showing here reloads.
    */
-  public refreshFavoriteHearts(external = false): void {
-    if (external && this.timelineMode === 'favorites') void this.loadFavorites();
+  public refreshFavoriteHearts(reloadBoard = false): void {
+    if (reloadBoard && this.timelineMode === 'favorites') void this.loadFavorites();
     this.containerEl.querySelectorAll<HTMLElement>('.jp-fav-icon').forEach(heart => {
       const path = heart.dataset.jpFavPath;
       const line = heart.dataset.jpFavLine;
@@ -3171,6 +3171,8 @@ export class JournalCaptureView extends ItemView {
    */
   private async loadFavorites(): Promise<void> {
     const version = ++this.favoritesVersion;
+    // A reload (refresh button, change elsewhere) keeps what was searched.
+    const query = this.favoritesBoard?.currentQuery() ?? '';
     // Tear down any previously rendered board (e.g. re-loading after an edit)
     // so its MarkdownRenderer scopes are released.
     this.disposeDays();
@@ -3254,6 +3256,7 @@ export class JournalCaptureView extends ItemView {
 
     this.favoritesBoard = new FavoritesBoard(day.el, {
       toDate: key => moment(key, 'YYYY-MM-DD'),
+      refresh: () => void this.loadFavorites(),
       renderBody: (el, card) => {
         void MarkdownRenderer.render(this.app, card.entry.text, el, card.favorite.filePath, day.scope)
           .then(() => this.hookUpLinks(el, card.favorite.filePath));
@@ -3276,6 +3279,7 @@ export class JournalCaptureView extends ItemView {
         await this.saveFavoritesAndSync();
       },
     });
+    if (query) this.favoritesBoard.setQuery(query);
     this.favoritesBoard.setCards(survivors);
   }
 
@@ -3291,6 +3295,7 @@ export class JournalCaptureView extends ItemView {
 
   /** Persist the favorites list and repaint hearts and panels everywhere. */
   private async saveFavoritesAndSync(): Promise<void> {
+    // Called by the favorites page itself, which already shows the change.
     try {
       await this.plugin.saveSettings();
     } catch (err) {
@@ -3298,14 +3303,21 @@ export class JournalCaptureView extends ItemView {
       new Notice(t('favorites.toggleFailed'));
       throw err;
     }
-    this.syncFavoritesAcrossViews();
+    this.syncFavoritesAcrossViews(true);
   }
 
-  /** Re-sync hearts in this and every other open capture view. */
-  private syncFavoritesAcrossViews(): void {
+  /**
+   * Re-sync hearts in this and every other open capture view, and reload any
+   * favorites page that is showing.
+   * @param fromBoard the change came from this view's favorites page, which
+   *   updated its cards in place; reloading it would drop the undo toast.
+   */
+  private syncFavoritesAcrossViews(fromBoard = false): void {
     for (const type of [CAPTURE_VIEW_TYPE, HOME_VIEW_TYPE]) {
       for (const leaf of this.app.workspace.getLeavesOfType(type)) {
-        if (leaf.view instanceof JournalCaptureView) leaf.view.refreshFavoriteHearts(leaf.view !== this);
+        if (leaf.view instanceof JournalCaptureView) {
+          leaf.view.refreshFavoriteHearts(!(fromBoard && leaf.view === this));
+        }
       }
     }
   }
