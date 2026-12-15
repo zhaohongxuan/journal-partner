@@ -2897,14 +2897,33 @@ body.is-mobile .jp-tab-bar {
 }
 
 /* ── Desktop workspace: navigation · writing · actionable cards ──────────
+   compact (narrower):   icon rail | writing
    wide (view ≥ 800px):  icon rail | writing | cards
    full (view ≥ 1120px): rail expands with a calendar and the tag list, and the
-                         three columns are capped and centred as one block. */
+                         three columns are capped and centred as one block.
+   Mobile has no rail (`jp-has-rail` is desktop only) and keeps the tab bar. */
 .jp-tab-btn.jp-desktop-search {
   display: none;
 }
 .jp-rail {
   display: none;
+}
+
+/* One column: the rail is a slim strip so a 300px sidebar keeps its width. */
+.jp-capture-root.jp-has-rail {
+  --jp-rail-width: 32px;
+  display: grid;
+  grid-template-columns: var(--jp-rail-width) minmax(0, 1fr);
+  grid-template-rows: minmax(min-content, 1fr);
+  align-items: start;
+  column-gap: 8px;
+}
+.jp-capture-root.jp-has-rail > .jp-pane-capture,
+.jp-capture-root.jp-has-rail > .jp-pane-stats {
+  min-width: 0;
+  grid-column: 2;
+  grid-row: 1;
+  padding-top: 0;
 }
 
 .jp-capture-root.jp-layout-wide {
@@ -2935,7 +2954,7 @@ body.is-mobile .jp-tab-bar {
   margin: 0 auto;
   padding-top: 0;
 }
-.jp-capture-root.jp-layout-wide > .jp-rail,
+.jp-capture-root.jp-has-rail > .jp-rail,
 .jp-capture-root.jp-layout-wide > .jp-side-panel {
   min-width: 0;
   grid-row: 1;
@@ -2948,7 +2967,7 @@ body.is-mobile .jp-tab-bar {
   display: flex;
   flex-direction: column;
 }
-.jp-capture-root.jp-layout-wide > .jp-rail {
+.jp-capture-root.jp-has-rail > .jp-rail {
   grid-column: 1;
   gap: 4px;
 }

@@ -423,7 +423,8 @@ export class JournalCaptureView extends ItemView {
     root.addClass('jp-capture-root');
     this.applyTimelineTheme();
 
-    // Shared navigation moves from the compact header into the left rail.
+    // Navigation: a horizontal bar on mobile; desktop moves it into the left
+    // rail (see setupResponsiveLayout).
     this.buildTabBar(root as HTMLElement);
     this.railEl = (root as HTMLElement).createDiv({ cls: 'jp-rail' });
     this.railCalEl = this.railEl.createDiv({ cls: 'jp-rail-section' });
@@ -774,6 +775,16 @@ export class JournalCaptureView extends ItemView {
     const win = this.containerEl.ownerDocument.defaultView;
     if (win) this.registerDomEvent(win, 'resize', () => this.scheduleLayoutUpdate());
 
+    // Desktop navigation always stands in the left rail, at every width: an
+    // icon strip in one- and two-column layouts, a labelled list in the full
+    // one. Mobile never gets here and keeps the horizontal bar.
+    const root = this.containerEl.children[1] as HTMLElement | undefined;
+    if (root && this.railEl) {
+      this.railEl.prepend(this.tabBarEl);
+      this.railEl.show();
+      root.addClass('jp-has-rail');
+    }
+
     this.applyResponsiveLayout();
     // Refresh the calendar at day/month boundaries even when no note changes.
     let calendarDay = moment().format('YYYY-MM-DD');
@@ -820,21 +831,17 @@ export class JournalCaptureView extends ItemView {
       this.captureTabBtn.setAttr('aria-label', journalLabel);
       this.captureTabBtn.title = journalLabel;
       if (wide) {
-        // Navigation leads the left rail; planning leads the right column.
-        this.railEl?.prepend(this.tabBarEl);
+        // Planning leads the right column.
         if (this.sidePanelEl && this.sidePanelCardsEl) {
           this.sidePanelEl.insertBefore(this.planningEl, this.sidePanelCardsEl);
         }
-        this.railEl?.show();
         this.sidePanelEl?.show();
         // Cold start means reading every daily note. Give the input card its
         // first paint (and the focus) before doing that work.
         if (this.allTimeStats === null) this.scheduleSidePanelRefresh();
         else void this.refreshSidePanel();
       } else {
-        root.insertBefore(this.tabBarEl, this.capturePaneEl);
         this.planningHomeEl.appendChild(this.planningEl);
-        this.railEl?.hide();
         this.sidePanelEl?.hide();
       }
       this.updateTabBtnStates();
