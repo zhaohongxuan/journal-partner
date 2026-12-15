@@ -106,7 +106,10 @@ export class FavoritesBoard {
   constructor(parent: HTMLElement, private handlers: FavoritesBoardHandlers) {
     this.el = parent.createDiv({ cls: 'jp-fav-board' });
 
-    const controls = this.el.createDiv({ cls: 'jp-fav-board-controls' });
+    // One toolbar row: counts first, then search, sort and refresh.
+    const bar = this.el.createDiv({ cls: 'jp-fav-board-bar' });
+    this.countsEl = bar.createDiv({ cls: 'jp-fav-board-counts', attr: { 'aria-live': 'polite' } });
+    const controls = bar.createDiv({ cls: 'jp-fav-board-controls' });
     const search = controls.createDiv({ cls: 'jp-fav-board-search' });
     setIcon(search.createSpan({ cls: 'jp-fav-board-search-icon' }), 'search');
     this.searchEl = search.createEl('input', {
@@ -136,7 +139,6 @@ export class FavoritesBoard {
       refresh.addEventListener('click', () => handlers.refresh?.());
     }
 
-    this.countsEl = this.el.createDiv({ cls: 'jp-fav-board-counts', attr: { 'aria-live': 'polite' } });
     this.gridEl = this.el.createDiv({ cls: 'jp-fav-board-grid' });
   }
 
