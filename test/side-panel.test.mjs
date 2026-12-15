@@ -64,7 +64,9 @@ function render(t, date, overrides = {}) {
     allTime: null, yearStats: new Map(), random: null, loading: false, ...overrides,
   }, {
     openStats: () => calls.push('stats'),
-    openReview: () => calls.push('review'),
+    toggleRandomFavorite: () => calls.push('fav'),
+    shareRandom: () => calls.push('share'),
+    copyRandom: () => calls.push('copy'),
     openDate: date => calls.push(date.format('YYYY-MM-DD')),
     reroll: () => calls.push('reroll'),
   });
@@ -123,13 +125,12 @@ test('contribution grid includes leap day once with correct count', t => {
   assert.deepEqual(root.find('jp-side-num-value').map(el => el.text), ['6', '1']);
 });
 
-test('the panel holds the stats and random cards only, and review stays reachable', t => {
-  const { root, calls } = render(t, '2026-11-11');
+test('the panel holds the stats and random cards, and the random card has no header link', t => {
+  const { root } = render(t, '2026-11-11');
   assert.equal(root.find('jp-side-card').length, 2);
   assert.equal(root.find('jp-side-fav').length, 0);
-  assert.equal(root.find('jp-side-seg').length, 0);
-  root.find('jp-side-card-more')[1].click();
-  assert.deepEqual(calls, ['review']);
+  // No note yet: nothing to re-roll, so only the stats card has a link.
+  assert.equal(root.find('jp-side-card-more').length, 1);
 });
 
 test('random note retains date opening, reroll, and review actions', t => {
@@ -138,10 +139,22 @@ test('random note retains date opening, reroll, and review actions', t => {
   });
   // Without a Markdown renderer the note falls back to plain text.
   assert.equal(root.find('jp-side-random-text')[0].text, 'Random note');
+  assert.equal(root.find('jp-side-random-date-day')[0].text, 'Oct 3, 2026');
+  assert.equal(root.find('jp-side-random-time')[0].text, '10:00');
   root.find('jp-side-random-date')[0].click();
-  root.find('jp-side-reroll')[0].click();
+  assert.equal(root.find('jp-side-reroll').length, 0);
   root.find('jp-side-card-more')[1].click();
-  assert.deepEqual(calls, ['2026-10-03', 'reroll', 'review']);
+  for (const btn of root.find('jp-side-random-action')) btn.click();
+  assert.deepEqual(calls, ['2026-10-03', 'reroll', 'fav', 'share', 'copy']);
+});
+
+test('the random favorite button reflects the current state', t => {
+  const random = { date: moment('2026-10-03'), entry: { timestamp: '10:00', text: 'Random note' } };
+  const off = render(t, '2026-11-11', { random }).root.find('jp-side-random-action')[0];
+  const on = render(t, '2026-11-11', { random, randomIsFavorite: true }).root.find('jp-side-random-action')[0];
+  assert.ok(!off.cls.includes('is-active'));
+  assert.ok(on.cls.includes('is-active'));
+  assert.equal(on.attr['aria-pressed'], 'true');
 });
 
 test('the random note is handed to the Markdown renderer when there is one', t => {
@@ -154,7 +167,7 @@ test('the random note is handed to the Markdown renderer when there is one', t =
     allTime: null, yearStats: new Map(), loading: false,
     random: { date: moment('2026-10-03'), entry: { timestamp: '10:00', text: '**bold** [[Note]] #tag' } },
   }, {
-    openStats() {}, openReview() {}, openDate() {}, reroll() {},
+    openStats() {}, openDate() {}, reroll() {},
     renderRandom: el => rendered.push(el),
   });
   const text = root.find('jp-side-random-text')[0];

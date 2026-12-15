@@ -16,7 +16,7 @@ import type { Moment } from 'moment';
 
 import type { JournalEntry } from './section';
 import { getHeatmapLevel, type AllTimeStats, type YearStats } from './stats';
-import { formatDate, t } from './i18n';
+import { t, timelineDayHeading } from './i18n';
 
 /** Minimum leaf width for the desktop workspace; cards shrink to 240px. */
 export const WIDE_LAYOUT_MIN_WIDTH = 800;
@@ -26,15 +26,20 @@ export interface SidePanelData {
   /** Stats by year, including the previous year when the recent range crosses January. */
   yearStats: ReadonlyMap<number, YearStats>;
   random: { date: Moment; entry: JournalEntry } | null;
+  /** Whether the random note is currently favorited. */
+  randomIsFavorite?: boolean;
   /** True while the first stats load / random pick is still in flight. */
   loading: boolean;
 }
 
 export interface SidePanelHandlers {
   openStats(): void;
-  openReview(): void;
   openDate(date: Moment): void;
   reroll(): void;
+  /** Actions on the random note; a button is shown only when its handler is. */
+  toggleRandomFavorite?(): void;
+  shareRandom?(): void;
+  copyRandom?(): void;
   /**
    * Render the random note's Markdown (tags, links, images) into `el`.
    * Without it the note is shown as plain text.
@@ -62,6 +67,8 @@ export function renderSidePanel(
 interface CardAction {
   label: string;
   onClick: () => void;
+  /** Optional icon shown before the label. */
+  icon?: string;
 }
 
 function makeCard(
@@ -80,9 +87,10 @@ function makeCard(
   if (action) {
     const more = head.createEl('button', {
       cls: 'jp-side-card-more',
-      text: action.label,
       attr: { type: 'button', title: action.label },
     });
+    if (action.icon) setIcon(more.createSpan({ cls: 'jp-side-card-more-icon' }), action.icon);
+    more.createSpan({ text: action.label });
     more.addEventListener('click', evt => {
       evt.stopPropagation();
       action.onClick();
@@ -172,10 +180,10 @@ function renderRandomCard(
   data: SidePanelData,
   handlers: SidePanelHandlers,
 ): void {
-  const card = makeCard(parent, 'dice', t('side.random'), {
-    label: t('tab.review'),
-    onClick: () => handlers.openReview(),
-  });
+  // Re-roll sits in the header, where the other cards keep their action.
+  const card = makeCard(parent, 'dice', t('side.random'), data.random
+    ? { label: t('side.reroll'), icon: 'shuffle', onClick: () => handlers.reroll() }
+    : undefined);
 
   if (!data.random) {
     makeEmpty(card, data.loading ? t('stats.loading') : t('side.randomEmpty'));
@@ -184,12 +192,43 @@ function renderRandomCard(
 
   const { date, entry } = data.random;
   const body = card.createDiv({ cls: 'jp-side-random' });
-  const head = body.createEl('button', {
+
+  // Date chip (the day to jump to) and the note's actions share one row.
+  const bar = body.createDiv({ cls: 'jp-side-random-bar' });
+  const heading = timelineDayHeading(date, moment());
+  const chip = bar.createEl('button', {
     cls: 'jp-side-random-date',
-    text: `${formatDate(date)} ${entry.timestamp}`,
     attr: { type: 'button', 'aria-label': t('side.openDay'), title: t('side.openDay') },
   });
-  head.addEventListener('click', () => handlers.openDate(date));
+  setIcon(chip.createSpan({ cls: 'jp-side-random-date-icon' }), 'calendar-days');
+  chip.createSpan({ cls: 'jp-side-random-date-day', text: heading.title });
+  // Weekday is dropped: date + "N days ago" is what fits beside the actions.
+  chip.createSpan({ cls: 'jp-side-random-date-sub', text: heading.relative });
+  chip.addEventListener('click', () => handlers.openDate(date));
+
+  const actions = bar.createDiv({ cls: 'jp-side-random-actions' });
+  const action = (icon: string, label: string, run: (() => void) | undefined, active = false) => {
+    if (!run) return;
+    const btn = actions.createEl('button', {
+      cls: `clickable-icon jp-side-random-action${active ? ' is-active' : ''}`,
+      attr: { type: 'button', 'aria-label': label, title: label },
+    });
+    if (active) btn.setAttr('aria-pressed', 'true');
+    setIcon(btn, icon);
+    btn.addEventListener('click', evt => {
+      evt.stopPropagation();
+      run();
+    });
+  };
+  const fav = !!data.randomIsFavorite;
+  action('heart', fav ? t('favorites.remove') : t('favorites.add'),
+    handlers.toggleRandomFavorite ? () => handlers.toggleRandomFavorite?.() : undefined, fav);
+  action('share-2', t('share.open'), handlers.shareRandom ? () => handlers.shareRandom?.() : undefined);
+  action('copy', t('common.copy'), handlers.copyRandom ? () => handlers.copyRandom?.() : undefined);
+
+  if (entry.timestamp && entry.timestamp !== '00:00') {
+    body.createDiv({ cls: 'jp-side-random-time', text: entry.timestamp });
+  }
   const text = body.createDiv({ cls: 'jp-side-random-text' });
   if (handlers.renderRandom) handlers.renderRandom(text);
   else text.setText(entry.text);
@@ -198,17 +237,5 @@ function renderRandomCard(
     const target = evt.target as HTMLElement | null;
     if (target?.closest?.('a, button, input, audio, video, .internal-embed, img')) return;
     handlers.openDate(date);
-  });
-
-  const btn = card.createEl('button', {
-    cls: 'jp-side-reroll',
-    attr: { type: 'button' },
-  });
-  const btnIcon = btn.createSpan({ cls: 'jp-side-reroll-icon' });
-  setIcon(btnIcon, 'dice');
-  btn.createSpan({ text: t('side.reroll') });
-  btn.addEventListener('click', evt => {
-    evt.stopPropagation();
-    handlers.reroll();
   });
 }

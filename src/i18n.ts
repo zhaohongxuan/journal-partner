@@ -101,7 +101,7 @@ const EN: Dict = {
   'side.viewAll': 'View all',
   'side.allFavorites': 'All favorites',
   'side.random': 'Random note',
-  'side.reroll': 'Another one',
+  'side.reroll': 'Another line',
   'side.favEmpty': 'No favorites yet',
   'side.randomEmpty': 'No past notes to revisit',
   'side.heatmapEmpty': 'No data yet',
@@ -598,7 +598,7 @@ const ZH: Dict = {
   'side.viewAll': '查看全部',
   'side.allFavorites': '全部收藏',
   'side.random': '随机笔记',
-  'side.reroll': '换一张',
+  'side.reroll': '换一句',
   'side.favEmpty': '还没有收藏',
   'side.randomEmpty': '还没有可回顾的笔记',
   'side.heatmapEmpty': '暂无数据',
@@ -1085,5 +1085,5 @@ export function timelineDayHeading(date: Moment, today: Moment) {
     : dayOffset === -1 ? t('timeline.yesterday')
     : dayOffset === 1 ? t('timeline.tomorrow')
     : t(dayOffset < 0 ? 'timeline.daysAgo' : 'timeline.daysLater', { n: Math.abs(dayOffset) });
-  return { title: formatDate(date), detail: `${weekdayShort(date.day())} ${relative}` };
+  return { title: formatDate(date), detail: `${weekdayShort(date.day())} ${relative}`, relative };
 }

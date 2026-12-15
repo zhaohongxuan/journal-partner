@@ -3270,6 +3270,9 @@ body.is-mobile .jp-tab-bar {
 
 /* Card links are text links; Obsidian's default button chrome is too heavy. */
 .jp-side-card .jp-side-card-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   height: auto;
   background: transparent;
   box-shadow: none;
@@ -3454,20 +3457,81 @@ body.is-mobile .jp-tab-bar {
   border-radius: 8px;
   cursor: pointer;
 }
+.jp-side-random-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+/* The day reads as a tinted chip in the timestamp colours. */
 .jp-side-random .jp-side-random-date {
-  display: block;
-  height: auto;
-  margin-bottom: 4px;
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px 0 8px;
   border: 0;
-  background: transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--jp-tl-dot) 11%, transparent);
   box-shadow: none;
-  font-size: 11px;
-  color: var(--text-muted);
+  color: var(--jp-tl-dot);
+  font-size: 12.5px;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background-color 0.15s ease;
 }
 .jp-side-random .jp-side-random-date:hover {
-  color: var(--jp-tl-dot);
+  background: color-mix(in srgb, var(--jp-tl-dot) 18%, transparent);
+}
+.jp-side-random-date-icon {
+  display: inline-flex;
+}
+.jp-side-random-date-icon svg {
+  width: 13px;
+  height: 13px;
+}
+.jp-side-random-date-day {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.jp-side-random-date-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: color-mix(in srgb, var(--jp-tl-dot) 70%, var(--text-muted));
+  font-size: 11.5px;
+}
+.jp-side-random-actions {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
+.jp-side-random .jp-side-random-action.clickable-icon {
+  width: 26px;
+  height: 26px;
+  padding: 5px;
+  color: var(--text-faint);
+}
+.jp-side-random .jp-side-random-action:hover {
+  color: var(--text-normal);
+}
+.jp-side-random .jp-side-random-action svg {
+  width: 15px;
+  height: 15px;
+}
+.jp-side-random .jp-side-random-action.is-active {
+  color: #e11d48;
+}
+.jp-side-random .jp-side-random-action.is-active svg {
+  fill: currentColor;
+}
+.jp-side-random-time {
+  display: inline-block;
+  margin-bottom: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 /* Rendered Markdown. Long notes fade out instead of a line clamp, which
    would cut through images and lists. */
@@ -3508,6 +3572,13 @@ body.is-mobile .jp-tab-bar {
 }
 .jp-side-random-text a.tag {
   font-size: 0.85em;
+}
+.jp-side-card-more-icon {
+  display: inline-flex;
+}
+.jp-side-card-more-icon svg {
+  width: 12px;
+  height: 12px;
 }
 .jp-side-reroll {
   display: flex;

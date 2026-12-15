@@ -1104,17 +1104,26 @@ export class JournalCaptureView extends ItemView {
         allTime: this.allTimeStats,
         yearStats: this.allYearStats,
         random: this.randomPick,
+        randomIsFavorite: !!this.randomPick
+          && this.isFavorite(this.randomPick.filePath, this.randomPick.entry.lineIndex),
         loading,
       },
       {
         openStats: () => this.switchTab('stats'),
-        openReview: () => {
-          if (this.currentTab !== 'capture') this.switchTab('capture', { skipCaptureRebuild: true });
-          this.setTimelineMode('review');
-        },
         openDate: date => this.showDate(date),
         reroll: () => void this.rerollRandomPick(),
         renderRandom: el => this.renderRandomNote(el),
+        toggleRandomFavorite: () => {
+          const pick = this.randomPick;
+          if (pick) void this.toggleFavorite(this.pickDay(pick), pick.entry);
+        },
+        shareRandom: () => {
+          const pick = this.randomPick;
+          if (pick) this.shareEntry(this.pickDay(pick), pick.entry);
+        },
+        copyRandom: () => {
+          if (this.randomPick) void this.copyEntry(this.randomPick.entry);
+        },
       },
     );
     // The calendar's dots come from the same stats the panel just painted.
@@ -3268,12 +3277,12 @@ export class JournalCaptureView extends ItemView {
 
   /** A day handle for actions that take one (share) on a favorite card. */
   private cardDay(card: FavoriteCard): DaySection {
-    return {
-      date: moment(card.favorite.date, 'YYYY-MM-DD'),
-      el: this.timelineEl,
-      scope: this,
-      filePath: card.favorite.filePath,
-    };
+    return this.pickDay({ date: moment(card.favorite.date, 'YYYY-MM-DD'), filePath: card.favorite.filePath });
+  }
+
+  /** A day handle for an entry shown outside the timeline. */
+  private pickDay(pick: { date: moment.Moment; filePath: string }): DaySection {
+    return { date: pick.date.clone(), el: this.timelineEl, scope: this, filePath: pick.filePath };
   }
 
   /** Persist the favorites list and repaint hearts and panels everywhere. */
