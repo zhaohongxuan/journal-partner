@@ -1,28 +1,109 @@
 /* ── Journal Partner ─────────────────────────────────────────────────────── */
 
-/* Share preview uses the export canvas, independent of the Obsidian theme. */
-.jp-share-modal { width: min(580px, 94vw); }
-.jp-share-content { display: flex; flex-direction: column; gap: 16px; }
-.jp-share-preview {
-  padding: 24px; border-radius: 12px; background: var(--background-secondary);
-  max-height: 55vh; overflow: auto; text-align: center;
+/* Share preview uses the export canvas, independent of the Obsidian theme.
+   Layout follows the WeRead plugin: preview on the left, settings on the right. */
+.modal.jp-share-modal { width: min(940px, 94vw); max-height: 92vh; }
+.jp-share-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 24px;
+  /* The preview pane matches the settings column, so the two read as one panel. */
+  align-items: stretch;
 }
-.jp-share-canvas { display: block; width: 100%; max-width: 390px; height: auto; margin: 0 auto; box-shadow: 0 6px 24px #00000016; }
+.jp-share-preview {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 320px;
+  max-height: 72vh;
+  padding: 20px;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--background-secondary);
+}
+.jp-share-canvas { display: block; width: 100%; max-width: 420px; height: auto; box-shadow: 0 8px 28px #00000018; }
 .jp-share-canvas[hidden], .jp-share-markdown-source { display: none; }
-.jp-share-templates, .jp-share-actions { display: flex; gap: 10px; }
-.jp-share-templates button, .jp-share-actions button { flex: 1; min-width: 0; }
-.jp-share-templates button { height: auto; padding: 10px; }
-.jp-share-templates button.is-selected { color: var(--text-on-accent); background: var(--interactive-accent); }
-.jp-share-options { display: flex; flex-wrap: wrap; gap: 12px 20px; }
-.jp-share-options label { display: flex; align-items: center; gap: 6px; font-size: var(--font-ui-small); }
-.jp-share-author { display: flex; align-items: center; gap: 14px; font-size: var(--font-ui-small); }
-.jp-share-author input { flex: 1; min-width: 0; }
-.jp-share-status, .jp-share-hint { color: var(--text-muted); font-size: var(--font-ui-smaller); }
-.jp-share-status:empty { display: none; }
-.jp-share-actions button { height: auto; padding: 10px; }
-@media (max-width: 480px) {
-  .jp-share-preview { padding: 12px; max-height: 45vh; }
-  .jp-share-content { gap: 12px; }
+
+.jp-share-controls { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.jp-share-section { display: flex; flex-direction: column; gap: 8px; }
+.jp-share-section-title { font-size: var(--font-ui-small); font-weight: 600; color: var(--text-normal); }
+
+.jp-share-templates { display: grid; gap: 8px; }
+.jp-share-modal button.jp-share-template {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  height: auto;
+  min-height: 58px;
+  padding: 9px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-primary);
+  box-shadow: none;
+  text-align: left;
+  white-space: normal;
+}
+.jp-share-modal button.jp-share-template:hover { border-color: var(--background-modifier-border-hover); }
+.jp-share-modal button.jp-share-template.is-selected {
+  border-color: var(--interactive-accent);
+  background: color-mix(in srgb, var(--interactive-accent) 7%, var(--background-primary));
+  box-shadow: 0 0 0 1px var(--interactive-accent);
+}
+.jp-share-template-labels { min-width: 0; }
+.jp-share-template strong { display: block; font-size: var(--font-ui-small); }
+.jp-share-template small { display: block; margin-top: 2px; font-size: 11px; line-height: 1.45; color: var(--text-muted); }
+/* Swatches mirror the canvas palettes in share-card-renderer.ts. */
+.jp-share-swatch {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 38px;
+  border-radius: 3px;
+  border: 1px solid #ded9c8;
+  background: #f8f5ed;
+}
+.jp-share-swatch.is-paper { background: linear-gradient(#f8f5ed 0 0) padding-box, #f8f5ed; box-shadow: inset 0 -10px 0 -6px #dddfd2; }
+.jp-share-swatch.is-calendar { background: linear-gradient(#6f8059 0 11px, #fffef9 11px); border-color: #dddfd2; }
+.jp-share-swatch.is-night { background: #243c32; border-color: #506254; box-shadow: inset 0 -10px 0 -6px #b6c79d; }
+
+.jp-share-options {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.jp-share-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: var(--font-ui-small);
+  cursor: pointer;
+}
+.jp-share-option + .jp-share-option { border-top: 1px solid var(--background-modifier-border); }
+.jp-share-option:hover { background: var(--background-modifier-hover); }
+.jp-share-author-input { width: 100%; min-width: 0; }
+
+.jp-share-status { min-height: 1.5em; color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.5; }
+.jp-share-actions { display: grid; gap: 8px; }
+.jp-share-actions button { height: auto; min-height: 36px; padding: 8px 12px; }
+.jp-share-actions button[hidden] { display: none; }
+.jp-share-hint { color: var(--text-faint); font-size: 11px; line-height: 1.6; }
+
+@media (max-width: 720px) {
+  .jp-share-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .jp-share-preview { min-height: 180px; max-height: 46vh; padding: 12px; }
+  .jp-share-canvas { max-width: 360px; }
+  .jp-share-templates { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .jp-share-modal button.jp-share-template { justify-content: center; gap: 6px; min-height: 44px; padding: 8px 4px; }
+  .jp-share-template small, .jp-share-swatch { display: none; }
+  .jp-share-controls { gap: 12px; }
+  .jp-share-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 
