@@ -51,7 +51,9 @@ const { outputFiles } = await build({
       build.onLoad({ filter: /.*/, namespace: 'startup-host' }, args => {
         if (args.path === './capture-view') return { contents: `
           export const CAPTURE_VIEW_TYPE = 'journal-partner-capture';
+          export const HOME_VIEW_TYPE = 'journal-partner-home';
           export const JournalCaptureView = globalThis.__jpStartupViewTest.CaptureView;
+          export const JournalHomeView = globalThis.__jpStartupViewTest.CaptureView;
         ` };
         if (args.path === './mention-suggest') return { contents: 'export class MentionSuggest {}' };
         if (args.path === 'obsidian-daily-notes-interface') return { contents: `
@@ -80,7 +82,7 @@ const { default: JournalPartnerPlugin } = await import(`data:text/javascript;bas
 
 async function setup({ saved, restored = false, dock = 'editor', mobile = false } = {}) {
   host.Platform.isMobile = mobile;
-  const state = { ready: [], leaves: [], revealed: [], rightRequests: 0, editorRequests: 0, setStates: [], detached: [], workspaceEvents: [] };
+  const state = { ready: [], leaves: [], revealed: [], rightRequests: 0, editorRequests: 0, tabRequests: 0, setStates: [], detached: [], workspaceEvents: [] };
   const rightSplit = {};
   let plugin;
   const makeLeaf = parent => {
@@ -89,6 +91,7 @@ async function setup({ saved, restored = false, dock = 'editor', mobile = false 
       detach() { state.detached.push(leaf); },
       async setViewState(viewState) {
         state.setStates.push(viewState);
+        leaf.type = viewState.type;
         leaf.view = plugin.views.get(viewState.type)(leaf);
         state.leaves.push(leaf);
       },
@@ -100,12 +103,16 @@ async function setup({ saved, restored = false, dock = 'editor', mobile = false 
     on(name, callback) { state.workspaceEvents.push([name, callback]); return { off() {} }; },
     onLayoutReady(callback) { state.ready.push(callback); },
     getLeavesOfType(type) {
-      assert.equal(type, 'journal-partner-capture');
-      return state.leaves;
+      assert.ok(['journal-partner-capture', 'journal-partner-home'].includes(type));
+      return state.leaves.filter(leaf => leaf.type === type);
     },
     async revealLeaf(leaf) { state.revealed.push(leaf); },
     getRightLeaf(split) { assert.equal(split, false); state.rightRequests++; return makeLeaf(rightSplit); },
-    getLeaf(newLeaf) { assert.equal(newLeaf, true); state.editorRequests++; return makeLeaf({}); },
+    getLeaf(newLeaf) {
+      if (newLeaf === 'tab') state.tabRequests++;
+      else { assert.equal(newLeaf, true); state.editorRequests++; }
+      return makeLeaf({});
+    },
   };
   plugin = new JournalPartnerPlugin({ workspace, saved });
   // Avoid CSS and CodeMirror rendering; the startup paths remain real.
@@ -115,6 +122,7 @@ async function setup({ saved, restored = false, dock = 'editor', mobile = false 
   if (restored) {
     const leaf = makeLeaf(dock === 'right' ? rightSplit : {});
     restoredView = leaf.view = new CaptureView(leaf, plugin);
+    leaf.type = 'journal-partner-capture';
     state.leaves.push(leaf);
   }
   await plugin.onload();
@@ -192,4 +200,52 @@ test('unloading the real plugin before layout ready prevents view creation and r
   assert.equal(state.leaves.length, 0);
   assert.equal(state.rightRequests + state.editorRequests, 0);
   assert.deepEqual(state.revealed, []);
+});
+
+test('desktop keeps a capture view the user moved out of the sidebar', async () => {
+  const { plugin, state, restoredView } = await setup({ restored: true, dock: 'editor' });
+  const leaf = state.leaves[0];
+  await plugin.activateCaptureView();
+  assert.deepEqual(state.detached, []);
+  assert.deepEqual(state.revealed, [leaf]);
+  assert.equal(leaf.view, restoredView);
+  assert.equal(leaf.view.draft.text, 'unsaved capture draft');
+  assert.equal(state.rightRequests + state.editorRequests, 0);
+});
+
+test('mobile still relocates a capture view that is in the wrong pane', async () => {
+  const { plugin, state } = await setup({ restored: true, dock: 'editor', mobile: true, saved: { mobileOpenInSidebar: true } });
+  const leaf = state.leaves[0];
+  await plugin.activateCaptureView();
+  assert.deepEqual(state.detached, [leaf]);
+  assert.equal(state.rightRequests, 1);
+});
+
+test('home view opens in one main-area tab next to the sidebar view', async () => {
+  const { plugin, state } = await setup({ restored: true, dock: 'right' });
+  await plugin.activateHomeView();
+  await plugin.activateHomeView();
+  assert.equal(state.tabRequests, 1);
+  assert.deepEqual(state.setStates, [{ type: 'journal-partner-home', active: true }]);
+  assert.deepEqual(state.leaves.map(leaf => leaf.type), ['journal-partner-capture', 'journal-partner-home']);
+  assert.deepEqual(state.detached, []);
+  assert.deepEqual(state.leaves[1].view.focusRequests, [true, true]);
+});
+
+test('the ribbon target setting picks the surface on desktop only', async () => {
+  const desktop = await setup({ saved: { desktopOpenTarget: 'home' } });
+  await desktop.plugin.openDefaultView();
+  assert.equal(desktop.state.tabRequests, 1);
+  assert.equal(desktop.state.rightRequests, 0);
+
+  const fallback = await setup({ saved: { desktopOpenTarget: 'elsewhere' } });
+  assert.equal(fallback.plugin.settings.desktopOpenTarget, 'sidebar');
+  await fallback.plugin.openDefaultView();
+  assert.equal(fallback.state.rightRequests, 1);
+  assert.equal(fallback.state.tabRequests, 0);
+
+  const mobile = await setup({ mobile: true, saved: { desktopOpenTarget: 'home' } });
+  await mobile.plugin.openDefaultView();
+  assert.equal(mobile.state.tabRequests, 0);
+  assert.equal(mobile.state.editorRequests, 1);
 });

@@ -105,7 +105,12 @@ const EN: Dict = {
   'side.favEmpty': 'No favorites yet',
   'side.randomEmpty': 'No past notes to revisit',
   'side.heatmapEmpty': 'No data yet',
-  'side.openDay': 'Open that day',
+  'side.openDay': 'Show that day',
+  'rail.tags': 'Tags',
+  'rail.prevMonth': 'Previous month',
+  'rail.nextMonth': 'Next month',
+  'rail.showAll': 'Show all {count}',
+  'rail.showLess': 'Show fewer',
 
   // ── Today's planning tasks ────────────────────────────────────────────
   // ── Planning tasks ────────────────────────────────────────────
@@ -148,6 +153,7 @@ const EN: Dict = {
 
   // ── Commands ───────────────────────────────────────────────────────────
   'cmd.openSidebar': 'Open Journal Partner sidebar',
+  'cmd.openHome': 'Open Journal Partner in the main area',
   'cmd.addSelectionToJournal': 'Add selection to Journal',
 
   // ── Notices ────────────────────────────────────────────────────────────
@@ -192,6 +198,7 @@ const EN: Dict = {
   // ── Timeline UI ────────────────────────────────────────────────────────
   'timeline.searchPlaceholder': 'Search notes…',
   'timeline.searchInput': 'Type keywords to search',
+  'timeline.dateEmpty': 'No journal entries on {date}',
   'timeline.searching': 'Searching…',
   'timeline.searchNoResults': 'No records match “{query}”',
   'timeline.tagNoResults': 'No notes tagged #{tag}',
@@ -354,8 +361,12 @@ const EN: Dict = {
   'settings.mobileSidebarDesc': 'When on, the capture view opens in the right slide-out drawer on mobile instead of taking over the editor area.',
   'settings.autoFocus': 'Auto-focus the input on open',
   'settings.autoFocusDesc': 'When on, opening Journal Partner automatically focuses the capture input (and raises the on-screen keyboard on mobile), so you can start typing right away.',
+  'settings.desktopOpenTarget': 'Desktop: ribbon icon opens',
+  'settings.desktopOpenTargetDesc': 'Where the ribbon icon and “open on startup” open Journal Partner on desktop. Both stay available from the command palette.',
+  'settings.desktopOpenTargetSidebar': 'Right sidebar',
+  'settings.desktopOpenTargetHome': 'Main area tab',
   'settings.wideLayout': 'Desktop workspace',
-  'settings.wideLayoutDesc': 'On desktop, views at least 800px wide keep writing on the left and show habits, TODOs, a contribution heatmap, favorites and review as cards on the right. The floating dock is hidden. Off keeps the compact layout.',
+  'settings.wideLayoutDesc': 'On desktop, views at least 800px wide split into columns: navigation on the left, writing in the middle, and TODOs, habits, a contribution heatmap, favorites and review as cards on the right. From 1120px the left column also shows a month calendar and the tag list. Off keeps the compact layout.',
   'settings.urlTitle': 'URL Scheme',
   'settings.urlDesc': 'Callable from any browser / Shortcuts / automation: opens the sidebar and starts recording.',
   'settings.resetShortcut': 'Restore default',
@@ -382,6 +393,7 @@ const EN: Dict = {
   'capture.filter': 'Filter',
   'capture.noTags': 'No tags',
   'capture.clearTagFilter': 'Clear tag filter',
+  'capture.clearFilter': 'Clear filter',
   'capture.searchNotes': 'Search notes',
   'capture.backToTimeline': 'Back to timeline',
   'capture.filterByTag': 'Filter by tag',
@@ -577,7 +589,12 @@ const ZH: Dict = {
   'side.favEmpty': '还没有收藏',
   'side.randomEmpty': '还没有可回顾的笔记',
   'side.heatmapEmpty': '暂无数据',
-  'side.openDay': '打开那天',
+  'side.openDay': '查看那天',
+  'rail.tags': '标签',
+  'rail.prevMonth': '上个月',
+  'rail.nextMonth': '下个月',
+  'rail.showAll': '全部 {count} 个',
+  'rail.showLess': '收起',
 
   // ── 今日规划待办 ───────────────────────────────────────────────────────
   'todo.title': 'TODO',
@@ -619,6 +636,7 @@ const ZH: Dict = {
 
   // ── Commands ───────────────────────────────────────────────────────────
   'cmd.openSidebar': '打开 Journal Partner 侧边栏',
+  'cmd.openHome': '在主区打开 Journal Partner',
   'cmd.addSelectionToJournal': '将选中文字添加到 Journal',
 
   // ── Notices ────────────────────────────────────────────────────────────
@@ -663,6 +681,7 @@ const ZH: Dict = {
   // ── Timeline UI ────────────────────────────────────────────────────────
   'timeline.searchPlaceholder': '搜索日记…',
   'timeline.searchInput': '输入关键词开始搜索',
+  'timeline.dateEmpty': '{date} 没有日记内容',
   'timeline.searching': '搜索中…',
   'timeline.searchNoResults': '未找到包含「{query}」的记录',
   'timeline.tagNoResults': '没有找到带 #{tag} 的日记',
@@ -824,8 +843,12 @@ const ZH: Dict = {
   'settings.mobileSidebarDesc': '开启后，移动端从右侧滑出抽屉打开记录视图，而非占据主编辑区。',
   'settings.autoFocus': '打开时自动聚焦输入框',
   'settings.autoFocusDesc': '开启后，打开 Journal Partner 会自动聚焦记录输入框（移动端同时弹出系统键盘），无需再手点输入框。',
+  'settings.desktopOpenTarget': '桌面端点击图标时打开',
+  'settings.desktopOpenTargetDesc': '桌面端点击左侧图标、以及「启动时打开」时，Journal Partner 打开在哪里。两种方式都可以从命令面板打开。',
+  'settings.desktopOpenTargetSidebar': '右侧边栏',
+  'settings.desktopOpenTargetHome': '主区标签页',
   'settings.wideLayout': '桌面宽屏工作区',
-  'settings.wideLayoutDesc': '桌面端视图宽度 ≥ 800px 时，左侧专注记录，右侧以卡片展示习惯、TODO、近期记录热力图、收藏与回顾，隐藏底部悬浮栏；关闭后保持紧凑布局。',
+  'settings.wideLayoutDesc': '桌面端视图宽度 ≥ 800px 时分栏显示：左侧是导航，中间专注记录，右侧以卡片展示 TODO、习惯、近期记录热力图、收藏与回顾；宽度 ≥ 1120px 时左栏展开月历和标签列表。关闭后保持紧凑布局。',
   'settings.urlTitle': 'URL Scheme',
   'settings.urlDesc': '可在浏览器地址栏、快捷指令、自动化 App 等任意位置调用，自动打开侧边栏并开始录音。',
   'settings.resetShortcut': '恢复默认',
@@ -852,6 +875,7 @@ const ZH: Dict = {
   'capture.filter': '过滤',
   'capture.noTags': '暂无标签',
   'capture.clearTagFilter': '清除标签筛选',
+  'capture.clearFilter': '清除筛选',
   'capture.searchNotes': '搜索日记',
   'capture.backToTimeline': '回到时间线主页',
   'capture.filterByTag': '按标签筛选',

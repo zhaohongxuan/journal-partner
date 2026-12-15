@@ -55,7 +55,7 @@ import {
   generateTimestamp,
   getTimestampRanges,
 } from './section';
-import { CAPTURE_VIEW_TYPE, JournalCaptureView } from './capture-view';
+import { CAPTURE_VIEW_TYPE, HOME_VIEW_TYPE, JournalCaptureView, JournalHomeView } from './capture-view';
 import { MentionSuggest } from './mention-suggest';
 import { HABIT_ICON_CHOICES, makeHabit } from './habits';
 import { clearQuoteMemo } from './quotes';
@@ -95,6 +95,11 @@ export default class JournalPartnerPlugin extends Plugin {
       CAPTURE_VIEW_TYPE,
       leaf => new JournalCaptureView(leaf, this),
     );
+    // Same view as a main-area tab, with its own type so both can be open.
+    this.registerView(
+      HOME_VIEW_TYPE,
+      leaf => new JournalHomeView(leaf, this),
+    );
     if (Platform.isMobile) {
       const syncNavbar = () => this.syncMobileNavbar();
       this.registerEvent(this.app.workspace.on('active-leaf-change', syncNavbar));
@@ -107,7 +112,12 @@ export default class JournalPartnerPlugin extends Plugin {
       name: t('cmd.openSidebar'),
       callback: () => void this.activateCaptureView(),
     });
-    this.addRibbonIcon('feather', 'Journal Partner', () => void this.activateCaptureView());
+    this.addCommand({
+      id: 'open-home-view',
+      name: t('cmd.openHome'),
+      callback: () => void this.activateHomeView(),
+    });
+    this.addRibbonIcon('feather', 'Journal Partner', () => void this.openDefaultView());
 
     // ── Editor context menu: add selection to today's Journal ──
     // Only shown when there is a non-empty text selection, so it does not
@@ -141,10 +151,36 @@ export default class JournalPartnerPlugin extends Plugin {
       void this.handleProtocol(params);
     });
     registerStartupOpen(this.app.workspace, this, () => this.settings.openOnStartup,
-      () => this.activateCaptureView({ startup: true }), error => {
+      () => this.openDefaultView({ startup: true }), error => {
         console.error('[Journal Partner] startup open failed', error);
         new Notice(t('notice.startupOpenFailed'));
       });
+  }
+
+  /** Ribbon and startup: open whichever surface the user chose in settings. */
+  async openDefaultView(options: { startup?: boolean } = {}): Promise<void> {
+    if (!Platform.isMobile && this.settings.desktopOpenTarget === 'home') {
+      await this.activateHomeView();
+      return;
+    }
+    await this.activateCaptureView(options);
+  }
+
+  /** Open the main-area tab, reusing the one that is already there. */
+  async activateHomeView(): Promise<void> {
+    const { workspace } = this.app;
+    let leaf: WorkspaceLeaf | undefined = workspace.getLeavesOfType(HOME_VIEW_TYPE)[0];
+    if (!leaf) {
+      leaf = workspace.getLeaf('tab');
+      await leaf.setViewState({ type: HOME_VIEW_TYPE, active: true });
+    }
+    await workspace.revealLeaf(leaf);
+    (leaf.view as JournalCaptureView | undefined)?.focusInputOnOpen?.(true);
+  }
+
+  /** Every open capture UI: the sidebar view and the main-area tab. */
+  private captureLeaves(): WorkspaceLeaf[] {
+    return [CAPTURE_VIEW_TYPE, HOME_VIEW_TYPE].flatMap(type => this.app.workspace.getLeavesOfType(type));
   }
 
   async activateCaptureView(options: { startup?: boolean } = {}) {
@@ -174,6 +210,14 @@ export default class JournalPartnerPlugin extends Plugin {
         const view = existing[0].view as unknown as JournalCaptureView | undefined;
         view?.focusInputOnOpen?.(true);
         void this.app.workspace.revealLeaf(existing[0]);
+        return;
+      }
+      if (!Platform.isMobile) {
+        // Desktop has no open-location preference for this view, so a leaf
+        // outside the sidebar was dragged there on purpose. Keep it (and its
+        // draft) instead of tearing it down to rebuild it in the sidebar.
+        void this.app.workspace.revealLeaf(existing[0]);
+        (existing[0].view as JournalCaptureView | undefined)?.focusInputOnOpen?.(true);
         return;
       }
       existing[0].detach();
@@ -621,6 +665,7 @@ export default class JournalPartnerPlugin extends Plugin {
     catch { this.settings.timestampFormat = DEFAULT_SETTINGS.timestampFormat; }
     this.settings.timestampFormatHistory = getTimestampFormats(this.settings);
     if (typeof this.settings.openOnStartup !== 'boolean') this.settings.openOnStartup = false;
+    if (this.settings.desktopOpenTarget !== 'home') this.settings.desktopOpenTarget = 'sidebar';
     // Preserve STT for existing configured users; new installs start disabled.
     if (loaded?.sttEnabled === undefined) {
       this.settings.sttEnabled = Boolean(
@@ -668,7 +713,8 @@ export default class JournalPartnerPlugin extends Plugin {
   private syncMobileNavbar(): void {
     if (!Platform.isMobile) return;
     const active = this.app.workspace.activeLeaf;
-    const visible = active?.view.getViewType() === CAPTURE_VIEW_TYPE &&
+    const type = active?.view.getViewType();
+    const visible = (type === CAPTURE_VIEW_TYPE || type === HOME_VIEW_TYPE) &&
       !(this.isInRightSidebar(active) && this.app.workspace.rightSplit.collapsed);
     document.body.toggleClass('jp-hide-mobile-navbar', this.settings.hideMobileNavbar && visible);
   }
@@ -681,7 +727,7 @@ export default class JournalPartnerPlugin extends Plugin {
     // Habit config and the quote-button toggle live in settings but are
     // rendered by the capture view, so push changes to any open view instead
     // of waiting for a reopen.
-    this.app.workspace.getLeavesOfType(CAPTURE_VIEW_TYPE).forEach(leaf => {
+    this.captureLeaves().forEach(leaf => {
       const view = leaf.view;
       if (view instanceof JournalCaptureView) {
         view.refreshTodayTodosNow();
@@ -708,7 +754,7 @@ export default class JournalPartnerPlugin extends Plugin {
    * immediately instead of waiting for the next natural refresh.
    */
   refreshCaptureViews(timestampChanged = false): void {
-    for (const leaf of this.app.workspace.getLeavesOfType(CAPTURE_VIEW_TYPE)) {
+    for (const leaf of this.captureLeaves()) {
       if (leaf.view instanceof JournalCaptureView) {
         if (timestampChanged) leaf.view.refreshTimestampSettingsNow();
         else void leaf.view.fullRebuild();
@@ -722,7 +768,7 @@ export default class JournalPartnerPlugin extends Plugin {
    * so the chips update immediately without a full timeline rebuild.
    */
   refreshDefaultTagsOnCaptureViews(): void {
-    for (const leaf of this.app.workspace.getLeavesOfType(CAPTURE_VIEW_TYPE)) {
+    for (const leaf of this.captureLeaves()) {
       if (leaf.view instanceof JournalCaptureView) {
         leaf.view.resetSelectedTags();
       }
@@ -1952,6 +1998,19 @@ class JournalPartnerSettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
           }),
       );
+
+    // ── Desktop: where the ribbon icon opens the view ─────────────────────
+    new Setting(containerEl)
+      .setName(t('settings.desktopOpenTarget'))
+      .setDesc(t('settings.desktopOpenTargetDesc'))
+      .addDropdown(dropdown => dropdown
+        .addOption('sidebar', t('settings.desktopOpenTargetSidebar'))
+        .addOption('home', t('settings.desktopOpenTargetHome'))
+        .setValue(this.plugin.settings.desktopOpenTarget)
+        .onChange(async (value: string) => {
+          this.plugin.settings.desktopOpenTarget = value === 'home' ? 'home' : 'sidebar';
+          await this.plugin.saveSettings();
+        }));
 
     // ── Wide-screen side panel ────────────────────────────────────────────
     new Setting(containerEl)

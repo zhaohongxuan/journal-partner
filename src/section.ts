@@ -77,6 +77,8 @@ export interface JournalPartnerSettings {
    * Off keeps the single-column layout at any width.
    */
   wideLayoutEnabled: boolean;
+  /** Desktop: what the ribbon icon and startup open — the sidebar view or the main-area tab. */
+  desktopOpenTarget: 'sidebar' | 'home';
   /** Last selected share-card template and optional global signature. */
   shareCardTemplate: 'paper' | 'calendar' | 'night';
   shareCardAuthor: string;
@@ -152,6 +154,7 @@ export const DEFAULT_SETTINGS: JournalPartnerSettings = {
   mobileOpenInSidebar: false,
   autoFocusInput: true,
   wideLayoutEnabled: true,
+  desktopOpenTarget: 'sidebar',
   shareCardTemplate: 'paper',
   shareCardAuthor: '',
   favorites: [],
