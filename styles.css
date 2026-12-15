@@ -2171,40 +2171,58 @@ body.is-mobile .jp-tab-bar {
 .jp-pane-stats {
   --jp-stats-accent: var(--jp-ts-color, #7c3aed);
   --jp-stats-accent-soft: var(--jp-ts-bg, #ede9fe);
-  --jp-stats-cell-size: 11px;
-  --jp-stats-cell-gap: 3px;
+  --jp-stats-tint: color-mix(in srgb, var(--jp-stats-accent) 10%, transparent);
 }
 
-/* Stats toolbar — page title sits in the tab bar above */
+/* Toolbar: back · period title with arrows · period switch, one row. */
 .jp-stats-toolbar {
   display: flex;
   align-items: center;
-}
-.jp-stats-periods {
-  display: flex;
-  gap: 2px;
-  margin-inline-start: auto;
-  padding: 2px;
-  background: var(--background-secondary);
-  border-radius: 8px;
-}
-.jp-stats-periods button {
-  background: transparent;
-  box-shadow: none;
-  padding: 3px 10px;
-  color: var(--text-muted);
-}
-.jp-stats-periods button[aria-pressed="true"] {
-  background: var(--background-primary);
-  color: var(--jp-stats-accent);
-  font-weight: 600;
+  gap: 8px;
+  min-height: 34px;
 }
 .jp-stats-range {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-width: 0;
   gap: 4px;
-  text-align: center;
+}
+.jp-stats-range-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.jp-stats-range .clickable-icon:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.jp-stats-periods {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  background: var(--background-modifier-hover);
+  border-radius: 8px;
+}
+.jp-stats-periods button {
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.jp-stats-periods button[aria-pressed="true"] {
+  background: var(--background-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+  color: var(--jp-stats-accent);
   font-weight: 600;
 }
 
@@ -2236,31 +2254,60 @@ body.is-mobile .jp-tab-bar {
   to { transform: rotate(360deg); }
 }
 
-/* Hero — combined total-words headline + inline KPI strip in one card.
-   Top half: the big "X 万 字" number with subtitle.
-   Bottom half: 4 compact KPIs in a grid, separated from the top by a hairline. */
-.jp-stats-hero {
-  padding: 12px 14px;
+/* Shared card chrome for the summary and every chart. */
+.jp-stats-hero,
+.jp-stats-card,
+.jp-period-card {
+  padding: 16px 18px;
   background: var(--background-primary);
   border: 1px solid var(--background-modifier-border);
   border-radius: 12px;
 }
+.jp-stats-card-head,
+.jp-period-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.jp-stats-card-title,
+.jp-period-head > span:first-child {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text-normal);
+}
+.jp-stats-card-note {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Summary: headline words + change badge, then four KPI tiles. */
+.jp-stats-hero {
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--jp-stats-accent) 8%, transparent), transparent 60%),
+    var(--background-primary);
+}
 .jp-stats-hero-top {
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--background-modifier-border);
-  margin-bottom: 10px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
 }
 .jp-stats-hero-number {
   display: flex;
   align-items: baseline;
   gap: 6px;
   color: var(--text-normal);
-  font-feature-settings: 'tnum';
+  font-variant-numeric: tabular-nums;
 }
 .jp-stats-hero-num {
-  font-size: 30px;
-  font-weight: 700;
-  line-height: 1.1;
+  font-size: 34px;
+  font-weight: 750;
+  line-height: 1.05;
   letter-spacing: -0.02em;
 }
 .jp-stats-hero-unit {
@@ -2269,176 +2316,141 @@ body.is-mobile .jp-tab-bar {
   color: var(--text-muted);
 }
 .jp-stats-hero-sub {
-  margin-top: 3px;
+  margin-top: 4px;
   font-size: 12px;
   color: var(--text-muted);
 }
+.jp-stats-change {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.jp-stats-change-icon { display: inline-flex; }
+.jp-stats-change-icon svg { width: 13px; height: 13px; }
+.jp-stats-change.is-up { background: color-mix(in srgb, #16a34a 12%, transparent); color: #15803d; }
+.jp-stats-change.is-down { background: color-mix(in srgb, #ea580c 12%, transparent); color: #c2410c; }
+.jp-stats-change.is-flat { background: var(--background-modifier-hover); color: var(--text-muted); }
+.theme-dark .jp-stats-change.is-up { color: #4ade80; }
+.theme-dark .jp-stats-change.is-down { color: #fb923c; }
 
-/* Inline KPI strip living inside the hero card. With 4 compact KPIs they
-   always fit on a single row — even on a narrow mobile capture pane. */
 .jp-stats-hero-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px 8px;
+  gap: 10px;
 }
 .jp-stats-kpi-card {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--background-secondary);
 }
 .jp-stats-kpi-icon {
-  display: inline-flex;
-  width: 14px;
-  height: 14px;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--jp-stats-tint);
   color: var(--jp-stats-accent);
 }
-.jp-stats-kpi-icon svg {
-  width: 13px;
-  height: 13px;
-}
+.jp-stats-kpi-icon svg { width: 15px; height: 15px; }
+.jp-stats-kpi-body { min-width: 0; }
 .jp-stats-kpi-row {
   display: flex;
   align-items: baseline;
   gap: 2px;
 }
 .jp-stats-kpi-value {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 700;
+  line-height: 1.2;
   color: var(--text-normal);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
 }
 .jp-stats-kpi-unit {
   font-size: 11px;
-  color: var(--text-muted);
   font-weight: 600;
+  color: var(--text-muted);
 }
 .jp-stats-kpi-label {
-  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
   color: var(--text-muted);
 }
 
-/* Heatmap section */
-.jp-stats-heatmap-section {
-  padding: 14px 16px;
-  background: var(--background-primary);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 12px;
-}
-.jp-stats-heatmap-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-.jp-stats-heatmap-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-normal);
-}
-/* The heatmap is naturally wider than a sidebar; allow horizontal scroll
-   so we don't squish the cells beyond readability. */
+/* Year heatmap: one grid whose week columns share the card width.
+   Row 1 holds month labels, column 1 the weekday labels. */
 .jp-stats-heatmap-wrap {
   overflow-x: auto;
   overflow-y: hidden;
-}
-.jp-stats-heatmap-inner {
-  display: flex;
-  gap: 6px;
-  min-width: max-content;
-}
-.jp-stats-daylabels {
-  display: grid;
-  grid-template-rows: repeat(7, var(--jp-stats-cell-size));
-  row-gap: var(--jp-stats-cell-gap);
-  padding-top: 16px;
-}
-.jp-stats-daylabel {
-  font-size: 10px;
-  color: var(--text-faint);
-  line-height: var(--jp-stats-cell-size);
-  height: var(--jp-stats-cell-size);
-  width: 12px;
-  text-align: right;
-}
-.jp-stats-heatmap-right {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.jp-stats-monthrow {
-  display: grid;
-  grid-auto-columns: var(--jp-stats-cell-size);
-  grid-auto-flow: column;
-  column-gap: var(--jp-stats-cell-gap);
-  height: 13px;
-}
-.jp-stats-monthlabel {
-  font-size: 10px;
-  color: var(--text-faint);
-  line-height: 13px;
-  white-space: nowrap;
-  width: 0;
-  overflow: visible;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
 }
 .jp-stats-grid {
   display: grid;
-  grid-auto-columns: var(--jp-stats-cell-size);
-  grid-auto-flow: column;
-  column-gap: var(--jp-stats-cell-gap);
+  grid-template-columns: 18px repeat(var(--jp-heat-weeks, 53), minmax(7px, 1fr));
+  grid-template-rows: 16px;
+  grid-auto-rows: auto;
+  gap: 3px;
+  max-width: calc(18px + var(--jp-heat-weeks, 53) * 19px);
 }
-.jp-stats-col {
-  display: grid;
-  grid-template-rows: repeat(7, var(--jp-stats-cell-size));
-  row-gap: var(--jp-stats-cell-gap);
+.jp-stats-daylabel {
+  grid-column: 1;
+  align-self: center;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--text-faint);
+}
+.jp-stats-monthlabel {
+  grid-row: 1;
+  width: 0;
+  overflow: visible;
+  white-space: nowrap;
+  font-size: 10.5px;
+  line-height: 16px;
+  color: var(--text-faint);
 }
 .jp-stats-cell {
-  width: var(--jp-stats-cell-size);
-  height: var(--jp-stats-cell-size);
-  border-radius: 2px;
+  aspect-ratio: 1;
+  min-width: 0;
+  border-radius: 3px;
   background: var(--background-modifier-border);
   cursor: pointer;
   transition: transform 0.1s ease;
 }
-.jp-stats-cell.is-empty {
-  background: transparent;
-  cursor: default;
-}
-.jp-stats-cell:hover:not(.is-empty):not(.is-future) {
-  transform: scale(1.3);
+.jp-stats-cell:hover:not(.is-future) {
+  transform: scale(1.25);
 }
 .jp-stats-cell.is-future {
   background: transparent;
   cursor: default;
-  outline: 1px dashed var(--background-modifier-border);
-  outline-offset: -1px;
+  box-shadow: inset 0 0 0 1px var(--background-modifier-border);
 }
 .jp-stats-cell.is-today {
   outline: 2px solid var(--jp-stats-accent);
   outline-offset: 1px;
 }
+/* 5-level ramp via color-mix so it follows the timestamp colour setting. */
+.jp-stats-cell.level-0 { background: color-mix(in srgb, var(--text-faint) 14%, transparent); }
+.jp-stats-cell.level-1 { background: color-mix(in srgb, var(--jp-stats-accent) 22%, var(--background-primary)); }
+.jp-stats-cell.level-2 { background: color-mix(in srgb, var(--jp-stats-accent) 45%, var(--background-primary)); }
+.jp-stats-cell.level-3 { background: color-mix(in srgb, var(--jp-stats-accent) 70%, var(--background-primary)); }
+.jp-stats-cell.level-4 { background: var(--jp-stats-accent); }
+.jp-stats-cell.is-future.level-0 { background: transparent; }
+.theme-dark .jp-stats-cell.level-0 { background: color-mix(in srgb, var(--text-faint) 18%, transparent); }
 
-/* 5-level purple ramp via color-mix so it reacts to the accent setting. */
-.jp-stats-cell.level-0 {
-  background: color-mix(in srgb, var(--text-faint) 14%, transparent);
-}
-.jp-stats-cell.level-1 {
-  background: color-mix(in srgb, var(--jp-stats-accent) 22%, var(--background-primary));
-}
-.jp-stats-cell.level-2 {
-  background: color-mix(in srgb, var(--jp-stats-accent) 45%, var(--background-primary));
-}
-.jp-stats-cell.level-3 {
-  background: color-mix(in srgb, var(--jp-stats-accent) 70%, var(--background-primary));
-}
-.jp-stats-cell.level-4 {
-  background: var(--jp-stats-accent);
-}
-
-/* Legend */
 .jp-stats-legend {
   display: flex;
   align-items: center;
@@ -2447,29 +2459,78 @@ body.is-mobile .jp-tab-bar {
   margin-top: 10px;
 }
 .jp-stats-legend .jp-stats-cell {
+  width: 10px;
   cursor: default;
 }
-.jp-stats-legend .jp-stats-cell:hover {
-  transform: none;
-}
+.jp-stats-legend .jp-stats-cell:hover { transform: none; }
 .jp-stats-legend-label {
+  padding: 0 3px;
   font-size: 10.5px;
   color: var(--text-faint);
-  padding: 0 3px;
 }
 
-/* Footer summary */
-.jp-stats-footer {
-  margin-top: 10px;
-  text-align: center;
-  font-size: 12px;
+/* Monthly bars in the year view. */
+.jp-stats-month-bars {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 6px;
+}
+.jp-stats-card .jp-stats-month-col {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+}
+.jp-stats-month-plot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 120px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text-faint) 7%, transparent);
+}
+.jp-stats-month-bar {
+  width: 100%;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--jp-stats-accent) 45%, var(--background-primary));
+  transition: background-color 0.15s ease;
+}
+.jp-stats-month-count {
+  position: absolute;
+  top: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
+.jp-stats-month-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: center;
+}
+.jp-stats-month-col:hover .jp-stats-month-bar,
+.jp-stats-month-col.is-current .jp-stats-month-bar { background: var(--jp-stats-accent); }
+.jp-stats-month-col.is-current .jp-stats-month-label { color: var(--jp-stats-accent); font-weight: 700; }
+.jp-stats-month-col.is-future { opacity: 0.45; cursor: default; }
 
-/* Dark theme: bump level-0 contrast so empty days don't disappear. */
-.theme-dark .jp-stats-cell.level-0 {
-  background: color-mix(in srgb, var(--text-faint) 18%, transparent);
+/* Narrow panes: two KPI tiles per row, compact cards. */
+.is-mobile .jp-stats-hero-kpis,
+.jp-capture-root:not(.jp-layout-wide) .jp-stats-hero-kpis {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+.jp-capture-root:not(.jp-layout-wide) :is(.jp-stats-hero, .jp-stats-card, .jp-period-card) {
+  padding: 12px 14px;
+}
+.jp-capture-root:not(.jp-layout-wide) .jp-stats-hero-num { font-size: 28px; }
 
 /* ── STT settings usage guide ───────────────────────────────────────────── */
 .jp-stt-guide {
@@ -3679,14 +3740,7 @@ body.is-mobile .jp-tab-bar {
 }
 
 /* Daily activity in week and month views. */
-.jp-period-card {
-  padding: 14px;
-  background: var(--background-primary);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-l);
-}
-.jp-period-head, .jp-period-legend { display: flex; align-items: center; }
-.jp-period-head { justify-content: space-between; margin-bottom: 14px; font-weight: 600; }
+.jp-period-legend { display: flex; align-items: center; }
 .jp-period-legend { gap: 3px; font-size: 11px; font-weight: 400; color: var(--text-muted); }
 .jp-period-legend .jp-month-tone { width: 8px; height: 8px; border-radius: 50%; }
 .jp-week-bars, .jp-month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
@@ -3696,13 +3750,29 @@ body.is-mobile .jp-tab-bar {
   text-align: center; font-variant-numeric: tabular-nums;
 }
 .jp-period-card button.jp-period-day { cursor: pointer; }
-.jp-period-card button.jp-period-day:is(:hover,:focus-visible) { outline: 2px solid var(--jp-stats-accent); outline-offset: -2px; }
+.jp-month-grid button.jp-period-day:is(:hover,:focus-visible) .jp-month-tone { box-shadow: 0 0 0 2px var(--jp-stats-accent); }
+.jp-week-bars button.jp-period-day:focus-visible { outline: 2px solid var(--jp-stats-accent); outline-offset: 2px; border-radius: 8px; }
+.jp-week-bars .jp-period-weekday { display: flex; justify-content: center; gap: 4px; }
+.jp-period-date { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.jp-week-bars [aria-current=date] .jp-period-date { color: var(--jp-stats-accent); }
 .jp-period-weekday { color: var(--text-muted); font-size: 12px; text-align: center; }
 .jp-week-bars .jp-period-day { display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
-.jp-week-plot { height: 108px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; border-bottom: 1px solid var(--background-modifier-border); }
-.jp-week-bar { width: 45%; max-width: 28px; background: var(--jp-stats-accent); border-radius: 4px 4px 0 0; }
-.jp-week-plot > .jp-week-bar:only-child { background: var(--background-modifier-border); }
-.jp-week-count { font-size: 12px; font-weight: 600; }
+.jp-week-plot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 140px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text-faint) 7%, transparent);
+}
+.jp-week-bar { width: 100%; border-radius: 8px; background: color-mix(in srgb, var(--jp-stats-accent) 45%, var(--background-primary)); }
+.jp-week-plot > .jp-week-bar:only-child { background: transparent; }
+.jp-week-count { position: absolute; top: 6px; font-size: 12px; font-weight: 650; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.jp-week-bars [aria-current=date] .jp-week-bar,
+.jp-week-bars button.jp-period-day:hover .jp-week-bar { background: var(--jp-stats-accent); }
+.jp-week-bars { gap: 8px; }
 .jp-week-bars [aria-current=date] .jp-period-weekday { color: var(--jp-stats-accent); font-weight: 700; }
 .jp-month-grid .jp-period-weekday { padding-bottom: 4px; }
 .jp-month-grid .jp-period-day { display: flex; align-items: center; justify-content: center; min-height: 32px; border-radius: 5px; font-size: 13px; }

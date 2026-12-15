@@ -73,14 +73,21 @@ import {
 import {
   YearStats,
   AllTimeStats,
+  type DayStats,
   computeYearStats,
   computeAllTimeStats,
   summarizeStatsPeriod,
   formatChineseWordCount,
-  getHeatmapLevel,
   buildDayStats,
 } from './stats';
 import { renderStatsPeriodChart } from './stats-period-chart';
+import {
+  monthlyEntryCounts,
+  renderHeatmapLegend,
+  renderMonthBars,
+  renderSummaryCard,
+  renderYearHeatmap,
+} from './stats-charts';
 import {
   WIDE_LAYOUT_MIN_WIDTH,
   createSidePanel,
@@ -112,9 +119,7 @@ import {
 } from './habits';
 import {
   formatDate,
-  heatmapWeekdayLabel,
   isChinese,
-  monthLabel,
   timelineDayHeading,
   t,
 } from './i18n';
@@ -297,6 +302,10 @@ export class JournalCaptureView extends ItemView {
   private statsPeriod: 'week' | 'month' | 'year' | 'all' = 'all';
   private statsDate = moment();
   private statsLoading = false;
+  /** The stats scan in flight, so concurrent callers wait for the same one. */
+  private statsLoadPromise: Promise<void> | null = null;
+  /** Toolbar slot for the period title and its previous/next arrows. */
+  private statsRangeEl!: HTMLElement;
   private statsRefreshTimer: number | null = null;
   /** All years' stats for all-time aggregation. */
   private allYearStats: Map<number, YearStats> = new Map();
@@ -1161,7 +1170,13 @@ export class JournalCaptureView extends ItemView {
 
   /** Ensure the all-time stats are in memory, loading them once if needed. */
   private async ensureStatsLoaded(): Promise<void> {
-    if (this.allTimeStats !== null || this.statsLoading) return;
+    if (this.allTimeStats !== null) return;
+    // Another caller is already scanning: wait for it instead of painting the
+    // still-empty stats (that showed zeros in the side panel).
+    if (this.statsLoadPromise !== null) {
+      await this.statsLoadPromise;
+      return;
+    }
     // `loadAllStats` paints into the stats pane body — build the (hidden)
     // scaffold first so it has somewhere to write when that tab was never opened.
     if (!this.statsBodyEl) this.buildStatsPane();
@@ -3337,6 +3352,7 @@ export class JournalCaptureView extends ItemView {
       this.switchTab('capture');
       if (this.timelineMode !== 'daily') this.restoreDailyMode();
     });
+    this.statsRangeEl = this.statsToolbarEl.createDiv({ cls: 'jp-stats-range' });
 
     const periods = this.statsToolbarEl.createDiv({ cls: 'jp-stats-periods' });
     for (const period of ['week', 'month', 'year', 'all'] as const) {
@@ -3348,6 +3364,7 @@ export class JournalCaptureView extends ItemView {
         this.statsPeriod = period;
         for (const item of Array.from(periods.children)) item.setAttr('aria-pressed', String(item === button));
         if (this.allTimeStats && !this.statsLoading) this.renderStatsContent();
+        this.saveViewState();
       });
     }
 
@@ -3371,9 +3388,17 @@ export class JournalCaptureView extends ItemView {
     }, 300);
   }
 
-  /** Load + render stats for all available years. */
-  private async loadAllStats(): Promise<void> {
-    if (this.statsLoading) return;
+  /** Load + render stats for all available years; one scan at a time. */
+  private loadAllStats(): Promise<void> {
+    if (this.statsLoadPromise !== null) return this.statsLoadPromise;
+    const run = this.scanAllStats().finally(() => {
+      if (this.statsLoadPromise === run) this.statsLoadPromise = null;
+    });
+    this.statsLoadPromise = run;
+    return run;
+  }
+
+  private async scanAllStats(): Promise<void> {
     this.statsLoading = true;
 
     this.renderStatsLoading();
@@ -3434,6 +3459,8 @@ export class JournalCaptureView extends ItemView {
       this.allTimeStats = computeAllTimeStats([...this.allYearStats.values()]);
 
       this.renderStatsContent();
+      // The side panel and the rail calendar read the same numbers.
+      if (this.isWideLayout) this.paintSidePanel(false);
     } catch (err) {
       console.error('[Journal Partner] stats load failed', err);
       this.renderStatsError(t('notice.statsLoadFailed', { msg: err instanceof Error ? err.message : String(err) }));
@@ -3472,253 +3499,99 @@ export class JournalCaptureView extends ItemView {
     if (!allTime) return;
 
     const period = this.statsPeriod;
+    const years = [...this.allYearStats.values()];
+    const today = moment().startOf('day');
     const unit = period === 'week' ? 'isoWeek' : period === 'all' ? 'year' : period;
     const start = this.statsDate.clone().startOf(unit);
     const end = this.statsDate.clone().endOf(unit);
-    const scoped = period === 'all' ? null : summarizeStatsPeriod([...this.allYearStats.values()],
-      start.format('YYYY-MM-DD'), end.format('YYYY-MM-DD'));
-    const summary = scoped ?? allTime;
-    if (period !== 'all') {
-      const nav = this.statsBodyEl.createDiv({ cls: 'jp-stats-range' });
+    const summarize = (from: moment.Moment, to: moment.Moment) =>
+      summarizeStatsPeriod(years, from.format('YYYY-MM-DD'), to.format('YYYY-MM-DD'));
+    const scoped = period === 'all' ? null : summarize(start, end);
+
+    // Toolbar: the period title with its arrows, or the year range overall.
+    this.statsRangeEl.empty();
+    if (period === 'all') {
+      const span = allTime.yearsWithData;
+      this.statsRangeEl.createSpan({
+        cls: 'jp-stats-range-title',
+        text: span.length ? t('stats.yearsRange', { start: span[0], end: span[span.length - 1] }) : t('stats.noData'),
+      });
+    } else {
       const step = (direction: -1 | 1) => {
         const label = t(direction === -1 ? 'stats.previous' : 'stats.next');
-        const button = nav.createEl('button', { cls: 'clickable-icon', attr: { type: 'button', 'aria-label': label, title: label } });
+        const button = this.statsRangeEl.createEl('button', { cls: 'clickable-icon', attr: { type: 'button', 'aria-label': label, title: label } });
         setIcon(button, direction === -1 ? 'chevron-left' : 'chevron-right');
         button.addEventListener('click', () => {
           this.statsDate = start.clone().add(direction, period);
           this.renderStatsContent();
-          this.statsBodyEl.querySelectorAll<HTMLButtonElement>('.jp-stats-range button')[direction === -1 ? 0 : 1]?.focus();
+          this.statsRangeEl.querySelectorAll<HTMLButtonElement>('button')[direction === -1 ? 0 : 1]?.focus();
         });
+        return button;
       };
       step(-1);
-      const title = period === 'year' ? start.format('YYYY') : period === 'month'
+      const title = period === 'year' ? start.format(isChinese() ? 'YYYY 年' : 'YYYY') : period === 'month'
         ? start.format(isChinese() ? 'YYYY年M月' : 'MMMM YYYY') : `${formatDate(start)} – ${end.year() !== start.year() ? formatDate(end) : end.format(isChinese() ? (start.month() === end.month() ? 'D日' : 'M月D日') : 'MMM D')}`;
-      nav.createSpan({ text: title });
-      step(1);
+      this.statsRangeEl.createSpan({ cls: 'jp-stats-range-title', text: title });
+      // Nothing to see after the current period.
+      step(1).disabled = start.clone().add(1, period).isAfter(today, 'day');
     }
+
+    // 1. Summary, compared with the previous period.
+    const previousStart = start.clone().subtract(1, period === 'all' ? 'year' : period);
+    const previousEnd = previousStart.clone().endOf(unit);
+    renderSummaryCard(this.statsBodyEl, {
+      summary: scoped ?? allTime,
+      caption: t(period === 'all' ? 'stats.wordsAllTime' : 'stats.wordsPeriod'),
+      previous: period === 'all' ? undefined : summarize(previousStart, previousEnd),
+      previousLabel: period === 'all' ? undefined : t(`stats.prev.${period}`),
+      hasRecordings: allTime.totalAudios > 0,
+    });
+
+    // 2. The period's chart. Clicking a day shows it in the timeline.
+    const openDay = (day: moment.Moment) => this.showDate(day);
     if ((period === 'week' || period === 'month') && scoped) {
-      renderStatsPeriodChart(this.statsBodyEl, period, start, end, scoped.dailyMap, day => void this.openDailyNoteByDate(day));
-    }
-    const hero = this.statsBodyEl.createDiv({ cls: 'jp-stats-hero' });
-    const top = hero.createDiv({ cls: 'jp-stats-hero-top' });
-
-    const numLine = top.createDiv({ cls: 'jp-stats-hero-number' });
-    if (isChinese()) {
-      const formatted = formatChineseWordCount(summary.totalWords);
-      if (formatted.includes('万')) {
-        const [num] = formatted.split(' ');
-        numLine.createSpan({ cls: 'jp-stats-hero-num', text: num });
-        numLine.createSpan({ cls: 'jp-stats-hero-unit', text: t('stats.tenThousandWord') });
-      } else {
-        numLine.createSpan({ cls: 'jp-stats-hero-num', text: formatted });
-        numLine.createSpan({ cls: 'jp-stats-hero-unit', text: t('stats.word') });
-      }
-    } else {
-      // English: show the full number with thousands separators — the "万"
-      // unit has no natural English equivalent.
-      numLine.createSpan({ cls: 'jp-stats-hero-num', text: summary.totalWords.toLocaleString('en-US') });
-      numLine.createSpan({ cls: 'jp-stats-hero-unit', text: t('stats.word') });
-    }
-
-    if (period === 'all') {
-      const years = allTime.yearsWithData;
-      const subtitle = years.length ? t('stats.yearsRange', { start: years[0], end: years[years.length - 1] }) : t('stats.noData');
-      top.createDiv({ cls: 'jp-stats-hero-sub', text: subtitle });
-    }
-
-    const grid = hero.createDiv({ cls: 'jp-stats-hero-kpis' });
-    this.makeStatsKPI(grid, 'file-text', `${summary.writingDays}`, t('stats.dayUnit'), t('stats.writingDays'));
-    this.makeStatsKPI(grid, 'pencil', `${summary.totalEntries}`, t('stats.entryUnit'), t('stats.totalEntries'));
-    this.makeStatsKPI(grid, 'mic', `${summary.totalAudios}`, t('stats.audioUnit'), t('stats.recordings'));
-    this.makeStatsKPI(grid, 'flame', `${summary.longestStreak}`, t('stats.dayUnit'), t('stats.longestStreak'));
-
-    if (period === 'week' || period === 'month') return;
-    if (period === 'year') {
-      const year = start.year();
-      this.renderStatsHeatmapSection(year, this.allYearStats.get(year) ?? computeYearStats(year, [], this.plugin.settings.timestampPattern));
+      renderStatsPeriodChart(this.statsBodyEl, period, start, end, scoped.dailyMap, openDay);
       return;
     }
-    // ── Per-year heatmaps ─────────────────────────────────────────────────
-    const years = [...this.allYearStats.keys()].sort((a, b) => b - a);
-    for (const year of years) {
-      const ys = this.allYearStats.get(year);
-      this.renderStatsHeatmapSection(year, ys);
+    const yearList = period === 'year'
+      ? [start.year()]
+      : [...this.allYearStats.keys()].sort((a, b) => b - a);
+    for (const year of yearList) {
+      this.renderStatsYearCard(year, today, openDay);
+      if (period === 'year') {
+        const dailyMap = this.allYearStats.get(year)?.dailyMap ?? new Map<string, DayStats>();
+        renderMonthBars(this.statsBodyEl, monthlyEntryCounts(dailyMap, year), year, today, month => {
+          this.statsPeriod = 'month';
+          this.statsDate = moment({ year, month, day: 1 });
+          this.syncStatsPeriodButtons();
+          this.renderStatsContent();
+        });
+      }
     }
   }
 
-  private makeStatsKPI(
-    parent: HTMLElement,
-    icon: string,
-    value: string,
-    unit: string,
-    label: string,
-  ) {
-    const card = parent.createDiv({ cls: 'jp-stats-kpi-card' });
-    const iconEl = card.createDiv({ cls: 'jp-stats-kpi-icon' });
-    setIcon(iconEl, icon);
-    const row = card.createDiv({ cls: 'jp-stats-kpi-row' });
-    row.createSpan({ cls: 'jp-stats-kpi-value', text: value });
-    if (unit) row.createSpan({ cls: 'jp-stats-kpi-unit', text: unit });
-    card.createDiv({ cls: 'jp-stats-kpi-label', text: label });
+  /** Reflect `statsPeriod` on the toolbar's segmented control. */
+  private syncStatsPeriodButtons(): void {
+    if (!this.statsToolbarEl) return;
+    const order = ['week', 'month', 'year', 'all'];
+    const buttons = Array.from(this.statsToolbarEl.querySelectorAll<HTMLButtonElement>('.jp-stats-periods button'));
+    buttons.forEach((button, index) => button.setAttr('aria-pressed', String(order[index] === this.statsPeriod)));
   }
 
-  private renderStatsHeatmapSection(year: number, stats: YearStats) {
-    const section = this.statsBodyEl.createDiv({ cls: 'jp-stats-heatmap-section' });
-
-    const header = section.createDiv({ cls: 'jp-stats-heatmap-header' });
-    header.createDiv({ cls: 'jp-stats-heatmap-title', text: isChinese() ? `${year} 年` : String(year) });
-
-    this.renderStatsHeatmap(
-      section.createDiv({ cls: 'jp-stats-heatmap-wrap' }),
-      stats,
-    );
-
-    // Legend
-    const legend = section.createDiv({ cls: 'jp-stats-legend' });
-    legend.createSpan({ cls: 'jp-stats-legend-label', text: t('stats.legendLess') });
-    for (let l = 0; l <= 4; l++) {
-      legend.createDiv({ cls: `jp-stats-cell level-${l}` });
-    }
-    legend.createSpan({ cls: 'jp-stats-legend-label', text: t('stats.legendMore') });
-
-    // Footer summary
-    const footer = section.createDiv({ cls: 'jp-stats-footer' });
-    footer.setText(
-      t('stats.footer', { days: stats.writingDays, words: stats.totalWords.toLocaleString('en-US'), entries: stats.totalEntries }) +
-        (stats.totalAudios > 0 ? t('stats.footerAudios', { n: stats.totalAudios }) : ''),
-    );
-  }
-
-  private renderStatsHeatmap(parent: HTMLElement, stats: YearStats) {
-    const year = stats.year;
-    const today = moment().startOf('day');
-    let todayWeek: number | null = null;
-
-    // All days of the year (date + per-day counts).
-    const allDays: { date: moment.Moment; entryCount: number; wordCount: number }[] = [];
-    const start = moment({ year, month: 0, day: 1 }).startOf('day');
-    const end = moment({ year, month: 11, day: 31 }).startOf('day');
-    for (let d = start.clone(); d.isSameOrBefore(end); d.add(1, 'day')) {
-      const ds = stats.dailyMap.get(d.format('YYYY-MM-DD'));
-      allDays.push({
-        date: d.clone(),
-        entryCount: ds?.entryCount ?? 0,
-        wordCount: ds?.wordCount ?? 0,
-      });
-    }
-
-    // Pad to a Monday-start grid. Sunday (0) becomes index 6, Monday (1)
-    // becomes 0, etc. Matches the "一/三/五" weekday labels.
-    const firstDow = allDays[0].date.day();
-    const startPad = firstDow === 0 ? 6 : firstDow - 1;
-    const paddedDays: (typeof allDays[number] | null)[] = [];
-    for (let i = 0; i < startPad; i++) paddedDays.push(null);
-    paddedDays.push(...allDays);
-    const totalWeeks = Math.ceil(paddedDays.length / 7);
-
-    // For each week, pick the month that owns the most cells in that week
-    // (cross-month weeks show the later month when it dominates, so labels
-    // track the real date spread instead of always drifting to January).
-    // Only label the first week each month wins, so the row reads 1月…12月
-    // left to right.
-    const weekMonth: (number | null)[] = [];
-    const monthLabeled = new Set<number>();
-    for (let w = 0; w < totalWeeks; w++) {
-      const counts = new Map<number, number>();
-      for (let dow = 0; dow < 7; dow++) {
-        const item = paddedDays[w * 7 + dow];
-        if (!item) continue;
-        const mo = item.date.month();
-        counts.set(mo, (counts.get(mo) ?? 0) + 1);
-      }
-      let best: number | null = null;
-      let bestCount = 0;
-      for (const [mo, n] of counts) {
-        if (n > bestCount) {
-          best = mo;
-          bestCount = n;
-        }
-      }
-      weekMonth.push(best);
-    }
-
-    const inner = parent.createDiv({ cls: 'jp-stats-heatmap-inner' });
-
-    // Weekday labels column
-    const labelsCol = inner.createDiv({ cls: 'jp-stats-daylabels' });
-    const dayLabels: Record<number, string> = { 0: heatmapWeekdayLabel(1), 2: heatmapWeekdayLabel(3), 4: heatmapWeekdayLabel(5) };
-    for (let i = 0; i < 7; i++) {
-      labelsCol.createDiv({ cls: 'jp-stats-daylabel', text: dayLabels[i] ?? '' });
-    }
-
-    const rightCol = inner.createDiv({ cls: 'jp-stats-heatmap-right' });
-
-    // Month-label row
-    const monthRow = rightCol.createDiv({ cls: 'jp-stats-monthrow' });
-    for (let w = 0; w < totalWeeks; w++) {
-      const mo = weekMonth[w];
-      // Show a label only the first time a month wins a week; later weeks of
-      // the same month are left blank (matches GitHub-style heatmaps).
-      let label = '';
-      if (mo !== null && !monthLabeled.has(mo)) {
-        monthLabeled.add(mo);
-        label = monthLabel(mo);
-      }
-      monthRow.createDiv({ cls: 'jp-stats-monthlabel', text: label });
-    }
-
-    // Cell grid
-    const grid = rightCol.createDiv({ cls: 'jp-stats-grid' });
-
-    for (let w = 0; w < totalWeeks; w++) {
-      const col = grid.createDiv({ cls: 'jp-stats-col' });
-      for (let dow = 0; dow < 7; dow++) {
-        const item = paddedDays[w * 7 + dow];
-        if (!item) {
-          col.createDiv({ cls: 'jp-stats-cell is-empty' });
-          continue;
-        }
-        const { date, entryCount, wordCount } = item;
-        const level = getHeatmapLevel(entryCount);
-        const isToday = date.isSame(today, 'day');
-        const isFuture = date.isAfter(today, 'day');
-        const classes =
-          `jp-stats-cell level-${level}` +
-          (isToday ? ' is-today' : '') +
-          (isFuture ? ' is-future' : '');
-        const cell = col.createDiv({ cls: classes });
-
-        const label = formatDate(date);
-        if (entryCount > 0) {
-          cell.setAttr('title', `${label} · ${entryCount} ${t('stats.entryUnit')} · ${wordCount} ${t('stats.word')}`);
-        } else {
-          cell.setAttr('title', isFuture ? label : `${label} · ${t('stats.notWritten')}`);
-        }
-
-        if (!isFuture) {
-          cell.addEventListener('click', () => void this.openDailyNoteByDate(date));
-        }
-
-        // Track which week column today's cell lands in, so we can scroll the
-        // heatmap to it after render (today should be visible, not hidden at
-        // the far right of the year).
-        if (isToday) todayWeek = w;
-      }
-    }
-
-    // Bring today into view: scroll the wrap so today's column sits roughly
-    // centered. Runs after the grid is laid out (rAF) so scrollLeft reflects
-    // the real widths. `parent` here is the `.jp-stats-heatmap-wrap` scroll
-    // container itself (see renderStatsHeatmapSection).
-    if (todayWeek !== null) {
-      window.requestAnimationFrame(() => {
-        const colEls = parent.querySelectorAll('.jp-stats-col');
-        const col = colEls[todayWeek] as HTMLElement | undefined;
-        if (!col) return;
-        const target = col.offsetLeft - (parent.clientWidth - col.clientWidth) / 2;
-        parent.scrollTo({ left: Math.max(0, target), behavior: 'auto' });
-      });
-    }
+  /** One year's heatmap card, with that year's totals in its header. */
+  private renderStatsYearCard(year: number, today: moment.Moment, openDay: (day: moment.Moment) => void): void {
+    const stats = this.allYearStats.get(year)
+      ?? computeYearStats(year, [], this.plugin.settings.timestampPattern);
+    const card = this.statsBodyEl.createDiv({ cls: 'jp-stats-card jp-stats-heatmap-section' });
+    const head = card.createDiv({ cls: 'jp-stats-card-head' });
+    head.createSpan({ cls: 'jp-stats-card-title', text: isChinese() ? `${year} 年` : String(year) });
+    const words = isChinese() ? formatChineseWordCount(stats.totalWords).replace(' ', '') : stats.totalWords.toLocaleString('en-US');
+    head.createSpan({
+      cls: 'jp-stats-card-note',
+      text: t('stats.yearNote', { days: stats.writingDays, words, entries: stats.totalEntries }),
+    });
+    renderYearHeatmap(card, { year, dailyMap: stats.dailyMap, today }, openDay);
+    renderHeatmapLegend(card);
   }
 
   /** Add a locate button to the right side of a day header card. */
