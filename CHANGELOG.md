@@ -5,6 +5,22 @@ All notable changes to **Journal Partner** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.31.0] — 2026-12-16
+
+### Added
+
+- 时间线卡片上的图片支持点击放大预览：点击打开全屏预览，再点图片在「适应屏幕 / 放大可滚动」之间切换，Esc 或点击背景关闭。
+- 时间线卡片图片右键新增「预览图片 / 复制图片 / 复制图片链接」。复制图片会把图片本身（统一转成 PNG）写入剪贴板；「复制图片链接」仅对远程图片显示，库内图片没有可分享的链接。
+
+### Fixed
+
+- 修复失效的默认标签：预设标签改名或删除后残留在 `defaultTags` 里的旧标签会同步迁移，设置页也会把这类残留显示为可点击移除的警示胶囊。
+- 随机（🎲）页面只显示笔记：隐藏输入框、习惯卡片、今日 TODO 卡片及其工具栏开关，其余模式恢复；输入框收起时不再自动聚焦。
+
+### Changed
+
+- 标签入口合并到左上角：移除左下角 `#` 按钮，统一为标签胶囊后的 `+`；面板从胶囊行正下方弹出，底部新增「新标签」输入行，新标签只对当前这条生效。
+
 ## [2.30.0] — 2026-12-09
 
 ### Added

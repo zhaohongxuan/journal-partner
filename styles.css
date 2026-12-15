@@ -1645,6 +1645,93 @@ body.is-mobile:has(.jp-capture-root .jp-capture-input:focus-within) :is(.mobile-
 .jp-timeline-bubble .internal-embed {
   display: block;
 }
+/* Images hooked by image-preview.ts — clicking opens the lightbox */
+.jp-zoomable-image {
+  cursor: zoom-in;
+}
+
+/* ── Image lightbox (timeline card images) ──────────────────────────────── */
+.jp-image-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.jp-image-lightbox-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.78);
+  cursor: zoom-out;
+}
+.jp-image-lightbox-figure {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  max-width: 94vw;
+  max-height: 92vh;
+  overflow: hidden;
+  display: flex;
+}
+.jp-image-lightbox.is-zoomed .jp-image-lightbox-figure {
+  overflow: auto;
+  cursor: grab;
+}
+.jp-image-lightbox-img {
+  display: block;
+  max-width: 94vw;
+  max-height: 92vh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 8px;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
+  cursor: zoom-in;
+  /* Dragging the picture out of the pane would navigate the app instead */
+  -webkit-user-drag: none;
+}
+.jp-image-lightbox.is-zoomed .jp-image-lightbox-img {
+  max-width: none;
+  max-height: none;
+  object-fit: initial;
+  cursor: zoom-out;
+}
+.jp-image-lightbox-toolbar {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: flex;
+  gap: 8px;
+}
+.jp-image-lightbox-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.jp-image-lightbox-btn:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+.jp-image-lightbox-btn:focus-visible {
+  outline: 2px solid var(--jp-tl-dot);
+  outline-offset: 2px;
+}
+.jp-image-lightbox-btn svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+  stroke: currentColor;
+}
 /* Lists inside bubbles: tighter padding */
 .jp-timeline-bubble ul,
 .jp-timeline-bubble ol {
