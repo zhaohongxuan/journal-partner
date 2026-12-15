@@ -1,23 +1,22 @@
 /**
  * Wide-layout side panel (desktop only).
  *
- * When the capture view is wide enough, three常驻 cards sit to the right of
- * the timeline: a compact stats summary with the recent 30-day heatmap, the
- * most recently favorited entries, and one random note.
+ * When the capture view is wide enough, two cards sit to the right of the
+ * timeline: a compact stats summary with the recent heatmap, and one random
+ * note.
  *
  * Pure DOM builders — no view state, no IO. The view owns the data (see
  * {@link SidePanelData}) and reacts to user intent through
- * {@link SidePanelHandlers}. Favorites and the random note are rendered from
- * snapshots (`FavoriteEntry` already stores `text`/`timestamp`), so painting
- * the panel costs zero file reads.
+ * {@link SidePanelHandlers}. The random note's Markdown is rendered by the view
+ * (it needs a render lifecycle), so painting the panel costs zero file reads.
  */
 
 import { moment, setIcon } from 'obsidian';
 import type { Moment } from 'moment';
 
-import type { FavoriteEntry, JournalEntry } from './section';
+import type { JournalEntry } from './section';
 import { getHeatmapLevel, type AllTimeStats, type YearStats } from './stats';
-import { formatDate, t } from './i18n';
+import { t } from './i18n';
 
 /** Minimum leaf width for the desktop workspace; cards shrink to 240px. */
 export const WIDE_LAYOUT_MIN_WIDTH = 800;
@@ -26,29 +25,35 @@ export interface SidePanelData {
   allTime: AllTimeStats | null;
   /** Stats by year, including the previous year when the recent range crosses January. */
   yearStats: ReadonlyMap<number, YearStats>;
-  /** Newest favorited first; the panel shows the head of the list. */
-  favorites: FavoriteEntry[];
   random: { date: Moment; entry: JournalEntry } | null;
+  /** Whether the random note is currently favorited. */
+  randomIsFavorite?: boolean;
   /** True while the first stats load / random pick is still in flight. */
   loading: boolean;
 }
 
 export interface SidePanelHandlers {
   openStats(): void;
-  openFavorites(): void;
-  openReview(): void;
   openDate(date: Moment): void;
   reroll(): void;
+  /** Open the random note's daily note at its line. Falls back to `openDate`. */
+  openRandomNote?(): void;
+  /** Actions on the random note; a button is shown only when its handler is. */
+  toggleRandomFavorite?(): void;
+  shareRandom?(): void;
+  copyRandom?(): void;
+  /**
+   * Render the random note's Markdown (tags, links, images) into `el`.
+   * Without it the note is shown as plain text.
+   */
+  renderRandom?(el: HTMLElement): void;
 }
-
-/** How many favorites the preview shows before "all favorites". */
-const FAVORITE_PREVIEW_COUNT = 3;
 
 export function createSidePanel(root: HTMLElement): HTMLElement {
   return root.createDiv({ cls: 'jp-side-panel' });
 }
 
-/** Repaint the whole panel. Cheap — three cards of static DOM. */
+/** Repaint the whole panel. Cheap — two cards of static DOM. */
 export function renderSidePanel(
   el: HTMLElement,
   data: SidePanelData,
@@ -56,7 +61,6 @@ export function renderSidePanel(
 ): void {
   el.empty();
   renderStatsCard(el, data, handlers);
-  renderFavoritesCard(el, data, handlers);
   renderRandomCard(el, data, handlers);
 }
 
@@ -65,6 +69,8 @@ export function renderSidePanel(
 interface CardAction {
   label: string;
   onClick: () => void;
+  /** Optional icon shown before the label. */
+  icon?: string;
 }
 
 function makeCard(
@@ -83,9 +89,10 @@ function makeCard(
   if (action) {
     const more = head.createEl('button', {
       cls: 'jp-side-card-more',
-      text: action.label,
       attr: { type: 'button', title: action.label },
     });
+    if (action.icon) setIcon(more.createSpan({ cls: 'jp-side-card-more-icon' }), action.icon);
+    more.createSpan({ text: action.label });
     more.addEventListener('click', evt => {
       evt.stopPropagation();
       action.onClick();
@@ -168,42 +175,6 @@ function renderRecentHeatmap(
   range.createSpan({ text: today.format('YYYY-MM-DD') });
 }
 
-// ── Favorites ──────────────────────────────────────────────────────────────
-
-function renderFavoritesCard(
-  parent: HTMLElement,
-  data: SidePanelData,
-  handlers: SidePanelHandlers,
-): void {
-  const card = makeCard(parent, 'heart', t('tab.favorites'), {
-    label: t('side.allFavorites'),
-    onClick: () => handlers.openFavorites(),
-  });
-
-  if (data.favorites.length === 0) {
-    makeEmpty(card, t('side.favEmpty'));
-    return;
-  }
-
-  for (const fav of data.favorites.slice(0, FAVORITE_PREVIEW_COUNT)) {
-    const row = card.createDiv({ cls: 'jp-side-fav' });
-    row.setAttr('aria-label', t('side.openDay'));
-    row.setAttr('title', t('side.openDay'));
-
-    const heartEl = row.createSpan({ cls: 'jp-side-fav-heart' });
-    setIcon(heartEl, 'heart');
-
-    const body = row.createDiv({ cls: 'jp-side-fav-body' });
-    body.createDiv({ cls: 'jp-side-fav-text', text: fav.text });
-    body.createDiv({
-      cls: 'jp-side-fav-date',
-      text: `${formatDate(moment(fav.date, 'YYYY-MM-DD'))} ${fav.timestamp}`,
-    });
-
-    row.addEventListener('click', () => handlers.openDate(moment(fav.date, 'YYYY-MM-DD')));
-  }
-}
-
 // ── Random note ────────────────────────────────────────────────────────────
 
 function renderRandomCard(
@@ -211,10 +182,10 @@ function renderRandomCard(
   data: SidePanelData,
   handlers: SidePanelHandlers,
 ): void {
-  const card = makeCard(parent, 'dice', t('side.random'), {
-    label: t('tab.review'),
-    onClick: () => handlers.openReview(),
-  });
+  // Re-roll sits in the header, where the other cards keep their action.
+  const card = makeCard(parent, 'dice', t('side.random'), data.random
+    ? { label: t('side.reroll'), icon: 'shuffle', onClick: () => handlers.reroll() }
+    : undefined);
 
   if (!data.random) {
     makeEmpty(card, data.loading ? t('stats.loading') : t('side.randomEmpty'));
@@ -223,22 +194,51 @@ function renderRandomCard(
 
   const { date, entry } = data.random;
   const body = card.createDiv({ cls: 'jp-side-random' });
-  body.createDiv({
-    cls: 'jp-side-random-date',
-    text: `${formatDate(date)} ${entry.timestamp}`,
-  });
-  body.createDiv({ cls: 'jp-side-random-text', text: entry.text });
-  body.addEventListener('click', () => handlers.openDate(date));
 
-  const btn = card.createEl('button', {
-    cls: 'jp-side-reroll',
-    attr: { type: 'button' },
+  // Date chip: date and time; opens the daily note at this entry.
+  const bar = body.createDiv({ cls: 'jp-side-random-bar' });
+  const chip = bar.createEl('button', {
+    cls: 'jp-side-random-date',
+    attr: { type: 'button', 'aria-label': t('capture.openNote'), title: t('capture.openNote') },
   });
-  const btnIcon = btn.createSpan({ cls: 'jp-side-reroll-icon' });
-  setIcon(btnIcon, 'dice');
-  btn.createSpan({ text: t('side.reroll') });
-  btn.addEventListener('click', evt => {
-    evt.stopPropagation();
-    handlers.reroll();
+  setIcon(chip.createSpan({ cls: 'jp-side-random-date-icon' }), 'calendar-days');
+  chip.createSpan({ cls: 'jp-side-random-date-day', text: date.format('YYYY-MM-DD') });
+  // Loose entries from untimestamped notes carry a placeholder 00:00.
+  if (entry.timestamp && entry.timestamp !== '00:00') {
+    chip.createSpan({ cls: 'jp-side-random-date-sub', text: entry.timestamp });
+  }
+  chip.addEventListener('click', () => {
+    if (handlers.openRandomNote) handlers.openRandomNote();
+    else handlers.openDate(date);
+  });
+
+  const actions = bar.createDiv({ cls: 'jp-side-random-actions' });
+  const action = (icon: string, label: string, run: (() => void) | undefined, active = false) => {
+    if (!run) return;
+    const btn = actions.createEl('button', {
+      cls: `clickable-icon jp-side-random-action${active ? ' is-active' : ''}`,
+      attr: { type: 'button', 'aria-label': label, title: label },
+    });
+    if (active) btn.setAttr('aria-pressed', 'true');
+    setIcon(btn, icon);
+    btn.addEventListener('click', evt => {
+      evt.stopPropagation();
+      run();
+    });
+  };
+  const fav = !!data.randomIsFavorite;
+  action('heart', fav ? t('favorites.remove') : t('favorites.add'),
+    handlers.toggleRandomFavorite ? () => handlers.toggleRandomFavorite?.() : undefined, fav);
+  action('share-2', t('share.open'), handlers.shareRandom ? () => handlers.shareRandom?.() : undefined);
+  action('copy', t('common.copy'), handlers.copyRandom ? () => handlers.copyRandom?.() : undefined);
+
+  const text = body.createDiv({ cls: 'jp-side-random-text' });
+  if (handlers.renderRandom) handlers.renderRandom(text);
+  else text.setText(entry.text);
+  // Clicks on the note's own links, tags and embeds keep their behaviour.
+  text.addEventListener('click', evt => {
+    const target = evt.target as HTMLElement | null;
+    if (target?.closest?.('a, button, input, audio, video, .internal-embed, img')) return;
+    handlers.openDate(date);
   });
 }

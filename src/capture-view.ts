@@ -25,6 +25,7 @@ import {
   Notice,
   Platform,
   TFile,
+  ViewStateResult,
   WorkspaceLeaf,
   moment,
   requestUrl,
@@ -55,7 +56,6 @@ import {
 import { getTimestampFormats, getTimestampPattern } from './time-format';
 
 import {
-  FavoriteEntry,
   HabitConfig,
   JournalEntry,
   JournalPartnerSettings,
@@ -73,19 +73,37 @@ import {
 import {
   YearStats,
   AllTimeStats,
+  type DayStats,
   computeYearStats,
   computeAllTimeStats,
   summarizeStatsPeriod,
   formatChineseWordCount,
-  getHeatmapLevel,
   buildDayStats,
 } from './stats';
 import { renderStatsPeriodChart } from './stats-period-chart';
+import {
+  monthlyEntryCounts,
+  renderHeatmapLegend,
+  renderMonthBars,
+  renderSummaryCard,
+  renderYearHeatmap,
+} from './stats-charts';
 import {
   WIDE_LAYOUT_MIN_WIDTH,
   createSidePanel,
   renderSidePanel,
 } from './side-panel';
+import {
+  FULL_LAYOUT_MIN_WIDTH,
+  renderRailCalendar,
+  renderRailTags,
+  resolveLayoutTier,
+  sortRailTags,
+  type LayoutTier,
+  type RailTag,
+} from './rail';
+import { parseViewState, type CaptureViewState } from './view-state';
+import { FavoritesBoard, favoriteKey, type FavoriteCard } from './favorites-board';
 import type JournalPartnerPlugin from './main';
 import {
   formatQuoteInsertion,
@@ -101,15 +119,14 @@ import {
 } from './habits';
 import {
   formatDate,
-  heatmapWeekdayLabel,
   isChinese,
-  monthLabel,
   timelineDayHeading,
   t,
-  weekdayShort,
 } from './i18n';
 
 export const CAPTURE_VIEW_TYPE = 'journal-partner-capture-view';
+/** The same view opened as a main-area tab; see {@link JournalHomeView}. */
+export const HOME_VIEW_TYPE = 'journal-partner-home-view';
 
 /**
  * Dead band around the wide-layout breakpoint, in px.
@@ -225,7 +242,18 @@ export class JournalCaptureView extends ItemView {
 
   // Timeline display mode — search, tag-filter, random-review and favorites
   // render inline in the capture timeline instead of switching tabs.
-  private timelineMode: 'daily' | 'search' | 'tag' | 'review' | 'favorites' = 'daily';
+  private timelineMode: 'daily' | 'search' | 'tag' | 'review' | 'favorites' | 'date' = 'daily';
+  /** The single day shown in `date` mode (picked in the calendar or a heatmap). */
+  private activeDate: moment.Moment | null = null;
+  /** Toolbar chip naming the active tag / day filter; click to clear it. */
+  private filterChipEl: HTMLButtonElement | null = null;
+  private filterChipLabelEl: HTMLElement | null = null;
+  private filterBtn: HTMLButtonElement | null = null;
+
+  /** True once `onOpen` has built the DOM; state restores wait for it. */
+  private opened = false;
+  /** View state handed over by `setState` before the DOM existed. */
+  private pendingState: CaptureViewState | null = null;
 
   // Search state
   private inlineSearchBarEl!: HTMLElement;
@@ -274,6 +302,10 @@ export class JournalCaptureView extends ItemView {
   private statsPeriod: 'week' | 'month' | 'year' | 'all' = 'all';
   private statsDate = moment();
   private statsLoading = false;
+  /** The stats scan in flight, so concurrent callers wait for the same one. */
+  private statsLoadPromise: Promise<void> | null = null;
+  /** Toolbar slot for the period title and its previous/next arrows. */
+  private statsRangeEl!: HTMLElement;
   private statsRefreshTimer: number | null = null;
   /** All years' stats for all-time aggregation. */
   private allYearStats: Map<number, YearStats> = new Map();
@@ -281,8 +313,19 @@ export class JournalCaptureView extends ItemView {
   private allTimeStats: AllTimeStats | null = null;
 
   // ── Wide-layout side panel (desktop, view width ≥ WIDE_LAYOUT_MIN_WIDTH) ──
-  /** Root currently in the two-column layout. */
+  /** Root currently in a multi-column layout (`layoutTier` is not compact). */
   private isWideLayout = false;
+  /** compact: one column. wide: icon rail + writing + cards. full: rail expands. */
+  private layoutTier: LayoutTier = 'compact';
+  /** Left rail: navigation, plus the calendar and tag list in the full tier. */
+  private railEl: HTMLElement | null = null;
+  private railCalEl: HTMLElement | null = null;
+  private railTagsEl: HTMLElement | null = null;
+  private railMonth: moment.Moment = moment().startOf('month');
+  private railTagsExpanded = false;
+  /** Tags of the last finished vault scan; survives cache invalidation. */
+  private railTags: RailTag[] | null = null;
+  private railTagsTimer: number | null = null;
   /** Watches the view's own width — window width is irrelevant (sidebars). */
   private layoutObserver: ResizeObserver | null = null;
   /** Coalesces resize signals into one layout pass per animation frame. */
@@ -296,6 +339,12 @@ export class JournalCaptureView extends ItemView {
   /** The random note currently pinned in the panel; only re-roll replaces it. */
   private randomPick: { date: moment.Moment; filePath: string; entry: JournalEntry } | null = null;
   private randomPickLoading = false;
+  /** Lifecycle of the random note's rendered Markdown in the side panel. */
+  private randomScope: Component | null = null;
+  /** The favorites page, while the timeline is in `favorites` mode. */
+  private favoritesBoard: FavoritesBoard | null = null;
+  /** Bumped per favorites load so a slow reconcile cannot paint over a newer one. */
+  private favoritesVersion = 0;
   private sidePanelRendering = false;
 
   // Cached state
@@ -388,8 +437,13 @@ export class JournalCaptureView extends ItemView {
     root.addClass('jp-capture-root');
     this.applyTimelineTheme();
 
-    // Shared navigation moves from the compact header into the wide sidebar.
+    // Navigation: a horizontal bar on mobile; desktop moves it into the left
+    // rail (see setupResponsiveLayout).
     this.buildTabBar(root as HTMLElement);
+    this.railEl = (root as HTMLElement).createDiv({ cls: 'jp-rail' });
+    this.railCalEl = this.railEl.createDiv({ cls: 'jp-rail-section' });
+    this.railTagsEl = this.railEl.createDiv({ cls: 'jp-rail-section' });
+    this.railEl.hide();
 
     // Capture pane (default visible)
     this.capturePaneEl = (root as HTMLElement).createDiv({ cls: 'jp-pane jp-pane-capture' });
@@ -519,7 +573,7 @@ export class JournalCaptureView extends ItemView {
     // firing onOpen, so without this the input wouldn't be focused.
     this.registerEvent(
       this.app.workspace.on('active-leaf-change', leaf => {
-        if (leaf === this.leaf) this.focusInputOnOpen(true);
+        if (leaf === this.leaf && this.focusesOnActivate()) this.focusInputOnOpen(true);
       }),
     );
 
@@ -539,9 +593,20 @@ export class JournalCaptureView extends ItemView {
       this.restoreDailyMode();
     });
 
+    this.opened = true;
+    this.applyPendingState();
   }
 
   async onClose(): Promise<void> {
+    this.opened = false;
+    if (this.railTagsTimer !== null) {
+      window.clearTimeout(this.railTagsTimer);
+      this.railTagsTimer = null;
+    }
+    this.railEl = null;
+    this.railCalEl = null;
+    this.railTagsEl = null;
+    this.randomScope = null;
     if (this.composer) this.removeChild(this.composer);
     this.composer = undefined;
     if (this.todayTodos) this.removeChild(this.todayTodos);
@@ -649,7 +714,7 @@ export class JournalCaptureView extends ItemView {
    * @param opts.skipCaptureRebuild — leave the capture pane's timeline alone.
    *   Used when the caller is about to replace it anyway (e.g. entering the
    *   favorites list), which avoids a wasted rebuild AND the race described in
-   *   {@link openFavoritesFromPanel}.
+   *   `setTimelineMode`.
    */
   private switchTab(tab: 'capture' | 'stats', opts: { skipCaptureRebuild?: boolean } = {}) {
     if (this.currentTab === tab) return;
@@ -681,6 +746,7 @@ export class JournalCaptureView extends ItemView {
     // Detail views replace the writing column while the right-side widgets
     // remain available, including the action for returning to daily notes.
     this.syncStatsExpanded();
+    this.saveViewState();
   }
 
   /** Highlight the action for the current pane and timeline mode. */
@@ -690,7 +756,9 @@ export class JournalCaptureView extends ItemView {
       button.toggleClass('is-active', active);
       button.setAttr('aria-pressed', String(active));
     };
-    setActive(this.captureTabBtn, !isStats && this.timelineMode === 'daily');
+    // A tag or a single day only narrows the daily stream; it is still "home".
+    const filtered = this.timelineMode === 'tag' || this.timelineMode === 'date';
+    setActive(this.captureTabBtn, !isStats && (this.timelineMode === 'daily' || filtered));
     setActive(this.reviewTabBtn, !isStats && this.timelineMode === 'review');
     setActive(this.searchTabBtn, !isStats && this.timelineMode === 'search');
     setActive(this.desktopSearchBtn, !isStats && this.timelineMode === 'search');
@@ -722,6 +790,16 @@ export class JournalCaptureView extends ItemView {
     const win = this.containerEl.ownerDocument.defaultView;
     if (win) this.registerDomEvent(win, 'resize', () => this.scheduleLayoutUpdate());
 
+    // Desktop navigation always stands in the left rail, at every width: an
+    // icon strip in one- and two-column layouts, a labelled list in the full
+    // one. Mobile never gets here and keeps the horizontal bar.
+    const root = this.containerEl.children[1] as HTMLElement | undefined;
+    if (root && this.railEl) {
+      this.railEl.prepend(this.tabBarEl);
+      this.railEl.show();
+      root.addClass('jp-has-rail');
+    }
+
     this.applyResponsiveLayout();
     // Refresh the calendar at day/month boundaries even when no note changes.
     let calendarDay = moment().format('YYYY-MM-DD');
@@ -731,6 +809,7 @@ export class JournalCaptureView extends ItemView {
         calendarDay = day;
         this.applyEntryFilter();
         if (this.isWideLayout) this.paintSidePanel(false);
+        this.paintRail();
       }
     }, 60_000));
   }
@@ -754,7 +833,8 @@ export class JournalCaptureView extends ItemView {
     const root = this.containerEl.children[1] as HTMLElement | undefined;
     if (!root) return;
 
-    const wide = this.shouldUseWideLayout();
+    const tier = this.resolveTier();
+    const wide = tier !== 'compact';
     // Bound the navigation's own scroller to this leaf, including short split
     // panes and popouts; the timeline's grid row may be much taller.
     if (root.clientHeight > 0) root.style.setProperty('--jp-workspace-height', `${root.clientHeight}px`);
@@ -766,8 +846,8 @@ export class JournalCaptureView extends ItemView {
       this.captureTabBtn.setAttr('aria-label', journalLabel);
       this.captureTabBtn.title = journalLabel;
       if (wide) {
+        // Planning leads the right column.
         if (this.sidePanelEl && this.sidePanelCardsEl) {
-          this.sidePanelEl.insertBefore(this.tabBarEl, this.sidePanelCardsEl);
           this.sidePanelEl.insertBefore(this.planningEl, this.sidePanelCardsEl);
         }
         this.sidePanelEl?.show();
@@ -776,28 +856,210 @@ export class JournalCaptureView extends ItemView {
         if (this.allTimeStats === null) this.scheduleSidePanelRefresh();
         else void this.refreshSidePanel();
       } else {
-        root.insertBefore(this.tabBarEl, this.capturePaneEl);
         this.planningHomeEl.appendChild(this.planningEl);
         this.sidePanelEl?.hide();
       }
       this.updateTabBtnStates();
     }
+    if (tier !== this.layoutTier) {
+      this.layoutTier = tier;
+      root.toggleClass('jp-layout-full', tier === 'full');
+      this.paintRail();
+    }
     this.syncStatsExpanded();
   }
 
-  private shouldUseWideLayout(): boolean {
-    if (Platform.isMobile) return false;
-    if (this.plugin.settings.wideLayoutEnabled === false) return false;
+  private resolveTier(): LayoutTier {
+    if (Platform.isMobile) return 'compact';
+    if (this.plugin.settings.wideLayoutEnabled === false) return 'compact';
+    // Hysteresis around each breakpoint. Without the band, parking the divider
+    // right on a boundary makes the columns flicker on every pixel of movement.
+    return resolveLayoutTier(
+      this.containerEl.clientWidth,
+      this.layoutTier,
+      WIDE_LAYOUT_MIN_WIDTH,
+      FULL_LAYOUT_MIN_WIDTH,
+      WIDE_LAYOUT_HYSTERESIS,
+    );
+  }
 
-    const width = this.containerEl.clientWidth;
-    // Hysteresis around the breakpoint. Without the band,
-    // parking the divider right on the boundary makes the panel (and the
-    // whole two-column layout) flicker on every pixel of movement.
-    if (width >= WIDE_LAYOUT_MIN_WIDTH) return true;
-    if (this.isWideLayout && width >= WIDE_LAYOUT_MIN_WIDTH - WIDE_LAYOUT_HYSTERESIS) {
-      return true;
+  // ── Left rail (calendar · tags) ─────────────────────────────────────────
+
+  /** Repaint the calendar and tag list from cached data — zero IO. */
+  private paintRail(): void {
+    if (this.layoutTier !== 'full' || !this.railCalEl || !this.railTagsEl) return;
+
+    renderRailCalendar(
+      this.railCalEl,
+      {
+        month: this.railMonth,
+        today: moment().startOf('day'),
+        selected: this.timelineMode === 'date' ? this.activeDate : null,
+        countFor: key =>
+          this.allYearStats.get(Number(key.slice(0, 4)))?.dailyMap.get(key)?.entryCount ?? 0,
+      },
+      {
+        selectDate: date => this.showDate(date),
+        shiftMonth: delta => {
+          this.railMonth = this.railMonth.clone().add(delta, 'month');
+          this.paintRail();
+        },
+      },
+    );
+
+    renderRailTags(
+      this.railTagsEl,
+      {
+        tags: this.railTags ?? [],
+        active: this.timelineMode === 'tag' ? this.activeTagFilter : null,
+        expanded: this.railTagsExpanded,
+        loading: this.railTags === null,
+      },
+      {
+        selectTag: tag => {
+          if (this.currentTab !== 'capture') this.switchTab('capture', { skipCaptureRebuild: true });
+          this.setTagFilter(tag);
+        },
+        toggleExpanded: () => {
+          this.railTagsExpanded = !this.railTagsExpanded;
+          this.paintRail();
+        },
+      },
+    );
+  }
+
+  /**
+   * Rescan tags a while after the last edit. The scan reads every daily note,
+   * so it must not run on each save like the single-day stats update does.
+   */
+  private scheduleRailTagsRefresh(): void {
+    if (this.layoutTier !== 'full') return;
+    if (this.railTagsTimer !== null) window.clearTimeout(this.railTagsTimer);
+    this.railTagsTimer = window.setTimeout(() => {
+      this.railTagsTimer = null;
+      void this.ensureDiaryTags();
+    }, 5000);
+  }
+
+  // ── Single-day timeline mode ────────────────────────────────────────────
+
+  /** Show only `date` in the timeline; picking the same day again clears it. */
+  private showDate(date: moment.Moment): void {
+    if (this.currentTab !== 'capture') this.switchTab('capture', { skipCaptureRebuild: true });
+    const day = date.clone().startOf('day');
+    if (this.timelineMode === 'date' && this.activeDate?.isSame(day, 'day')) {
+      this.restoreDailyMode();
+      return;
     }
+    this.activeDate = day;
+    this.railMonth = day.clone().startOf('month');
+    this.setTimelineMode('date');
+  }
+
+  private async loadDate(): Promise<void> {
+    const date = this.activeDate;
+    if (!date) return;
+    this.timelineEl.empty();
+
+    if (!appHasDailyNotesPluginLoaded()) {
+      this.renderTopLevelMessage(t('notice.dailyNotesRequired'));
+      return;
+    }
+
+    const file = getDailyNote(date, getAllDailyNotes());
+    const entries = file instanceof TFile ? await this.readEntriesForFile(file) : [];
+    // The user may have moved on while the note was being read.
+    if (this.timelineMode !== 'date' || this.activeDate !== date) return;
+
+    if (!(file instanceof TFile) || entries.length === 0) {
+      this.renderTopLevelMessage(t('timeline.dateEmpty', { date: formatDate(date) }));
+      return;
+    }
+
+    const day: DaySection = {
+      date: date.clone(),
+      el: createDiv({ cls: 'jp-timeline-day' }),
+      scope: new Component(),
+      filePath: file.path,
+    };
+    day.scope.load();
+    this.renderDayContent(day, entries);
+    this.timelineEl.appendChild(day.el);
+    this.days = [day];
+    this.applyEntryFilter();
+  }
+
+  /** Reflect the active tag / day filter in the toolbar chip and the rail. */
+  private syncFilterUi(): void {
+    const label = this.timelineMode === 'tag' && this.activeTagFilter
+      ? `#${this.activeTagFilter}`
+      : this.timelineMode === 'date' && this.activeDate
+        ? formatDate(this.activeDate)
+        : '';
+    this.filterChipEl?.toggle(label.length > 0);
+    this.filterChipLabelEl?.setText(label);
+    this.paintRail();
+  }
+
+  // ── View state (restored with the workspace layout) ─────────────────────
+
+  /** The sidebar always opens on the daily stream; the home tab resumes. */
+  protected persistsViewState(): boolean {
     return false;
+  }
+
+  /** Whether activating this leaf should move the caret into the input. */
+  protected focusesOnActivate(): boolean {
+    return true;
+  }
+
+  private currentViewState(): CaptureViewState {
+    const mode = this.timelineMode;
+    return {
+      tab: this.currentTab,
+      mode: mode === 'tag' || mode === 'date' || mode === 'favorites' ? mode : 'daily',
+      tag: mode === 'tag' ? this.activeTagFilter : null,
+      date: mode === 'date' && this.activeDate ? this.activeDate.format('YYYY-MM-DD') : null,
+      filter: this.entryFilter,
+    };
+  }
+
+  getState(): Record<string, unknown> {
+    const state = super.getState();
+    return this.persistsViewState() ? { ...state, ...this.currentViewState() } : state;
+  }
+
+  async setState(state: unknown, result: ViewStateResult): Promise<void> {
+    await super.setState(state, result);
+    if (!this.persistsViewState()) return;
+    this.pendingState = parseViewState(state);
+    if (this.opened) this.applyPendingState();
+  }
+
+  private saveViewState(): void {
+    if (this.opened && this.persistsViewState()) this.app.workspace.requestSaveLayout();
+  }
+
+  private applyPendingState(): void {
+    const next = this.pendingState;
+    this.pendingState = null;
+    if (!next) return;
+    const now = this.currentViewState();
+
+    if (next.filter !== now.filter) {
+      this.entryFilter = next.filter;
+      if (this.filterBtn) this.updateFilterBtn(this.filterBtn);
+      this.applyEntryFilter();
+    }
+    if (next.tab === 'stats') {
+      this.switchTab('stats');
+    } else if (next.mode === 'tag' && next.tag) {
+      if (now.mode !== 'tag' || now.tag !== next.tag) this.setTagFilter(next.tag);
+    } else if (next.mode === 'date' && next.date) {
+      if (now.mode !== 'date' || now.date !== next.date) this.showDate(moment(next.date, 'YYYY-MM-DD'));
+    } else if (next.mode === 'favorites') {
+      if (now.mode !== 'favorites') this.setTimelineMode('favorites');
+    }
   }
 
   /** Mark the detail state without hiding the right-side action cards. */
@@ -850,30 +1112,35 @@ export class JournalCaptureView extends ItemView {
       {
         allTime: this.allTimeStats,
         yearStats: this.allYearStats,
-        favorites: [...this.plugin.settings.favorites].sort((a, b) => b.favoritedAt - a.favoritedAt),
         random: this.randomPick,
+        randomIsFavorite: !!this.randomPick
+          && this.isFavorite(this.randomPick.filePath, this.randomPick.entry.lineIndex),
         loading,
       },
       {
         openStats: () => this.switchTab('stats'),
-        openFavorites: () => this.openFavoritesFromPanel(),
-        openReview: () => {
-          if (this.currentTab !== 'capture') this.switchTab('capture', { skipCaptureRebuild: true });
-          this.setTimelineMode('review');
-        },
-        openDate: date => void this.openDailyNoteByDate(date),
+        openDate: date => this.showDate(date),
         reroll: () => void this.rerollRandomPick(),
+        renderRandom: el => this.renderRandomNote(el),
+        toggleRandomFavorite: () => {
+          const pick = this.randomPick;
+          if (pick) void this.toggleFavorite(this.pickDay(pick), pick.entry);
+        },
+        shareRandom: () => {
+          const pick = this.randomPick;
+          if (pick) this.shareEntry(this.pickDay(pick), pick.entry);
+        },
+        openRandomNote: () => {
+          const pick = this.randomPick;
+          if (pick) void this.openEntryInNote(pick.filePath, pick.entry);
+        },
+        copyRandom: () => {
+          if (this.randomPick) void this.copyEntry(this.randomPick.entry);
+        },
       },
     );
-  }
-
-  /** Panel "All favorites" → the existing inline favorites list. */
-  private openFavoritesFromPanel(): void {
-    // Skip the capture rebuild: `setTimelineMode` replaces the timeline next
-    // line, and a rebuild in flight would reset the mode back to `daily` and
-    // paint today's stream on top of the favorites list.
-    if (this.currentTab !== 'capture') this.switchTab('capture', { skipCaptureRebuild: true });
-    this.setTimelineMode('favorites');
+    // The calendar's dots come from the same stats the panel just painted.
+    this.paintRail();
   }
 
   private async rerollRandomPick(): Promise<void> {
@@ -881,11 +1148,35 @@ export class JournalCaptureView extends ItemView {
     this.paintSidePanel(false);
   }
 
+  /**
+   * Render the pinned random note as Markdown, like a timeline entry: tags
+   * filter the timeline, wikilinks open, images and audio embed. Each repaint
+   * replaces the previous render's lifecycle so nothing leaks.
+   */
+  private renderRandomNote(el: HTMLElement): void {
+    const pick = this.randomPick;
+    if (this.randomScope) this.removeChild(this.randomScope);
+    this.randomScope = null;
+    if (!pick) return;
+    const scope = this.addChild(new Component());
+    this.randomScope = scope;
+    void MarkdownRenderer.render(this.app, pick.entry.text, el, pick.filePath, scope)
+      .then(() => {
+        if (this.randomScope === scope) this.hookUpLinks(el, pick.filePath);
+      });
+  }
+
   // ── Stats loading (shared by the stats pane and the panel) ──────────────
 
   /** Ensure the all-time stats are in memory, loading them once if needed. */
   private async ensureStatsLoaded(): Promise<void> {
-    if (this.allTimeStats !== null || this.statsLoading) return;
+    if (this.allTimeStats !== null) return;
+    // Another caller is already scanning: wait for it instead of painting the
+    // still-empty stats (that showed zeros in the side panel).
+    if (this.statsLoadPromise !== null) {
+      await this.statsLoadPromise;
+      return;
+    }
     // `loadAllStats` paints into the stats pane body — build the (hidden)
     // scaffold first so it has somewhere to write when that tab was never opened.
     if (!this.statsBodyEl) this.buildStatsPane();
@@ -957,33 +1248,39 @@ export class JournalCaptureView extends ItemView {
    *
    * The pick is cached until the user re-rolls, otherwise every unrelated
    * repaint would shuffle the card under them. Candidate days come from the
-   * stats map when it's warm (no extra scan); otherwise we probe random notes
-   * like the "Random Review" tab does.
+   * stats map when it's warm, or from probing random notes like the "Random
+   * Review" tab does. A re-roll avoids repeating the current pick.
    */
   private async refreshRandomPick(force: boolean): Promise<void> {
     if (this.randomPickLoading) return;
     if (this.randomPick && !force) return;
 
     this.randomPickLoading = true;
+    const previous = this.randomPick;
+    const isPrevious = (filePath: string, lineIndex: number) =>
+      !!previous && previous.filePath === filePath && previous.entry.lineIndex === lineIndex;
     try {
       const today = moment().startOf('day');
       const notes = getAllDailyNotes();
 
+      // Past days that have something written, per the stats already in memory.
       const candidates: string[] = [];
       for (const ys of this.allYearStats.values()) {
         for (const [key, ds] of ys.dailyMap) {
-          if (ds.entryCount > 0 || ds.wordCount > 0) candidates.push(key);
+          if ((ds.entryCount > 0 || ds.wordCount > 0) && key < today.format('YYYY-MM-DD')) candidates.push(key);
         }
       }
 
-      const attempts = 6;
+      const attempts = 8;
       for (let i = 0; i < attempts; i++) {
         let file: TFile | null = null;
-        let key = '';
+        let date: moment.Moment | null = null;
 
         if (candidates.length > 0) {
-          key = candidates[Math.floor(Math.random() * candidates.length)];
-          const candidateFile = notes[key];
+          date = moment(candidates[Math.floor(Math.random() * candidates.length)], 'YYYY-MM-DD');
+          // getAllDailyNotes() is keyed by a UID (`day-<ISO time>`), not by
+          // `YYYY-MM-DD`; look the note up the way the library expects.
+          const candidateFile = getDailyNote(date, notes);
           if (candidateFile instanceof TFile) file = candidateFile;
         } else {
           const past = Object.values(notes).filter((f): f is TFile => {
@@ -993,23 +1290,22 @@ export class JournalCaptureView extends ItemView {
           });
           if (past.length === 0) break;
           file = past[Math.floor(Math.random() * past.length)];
-          const d = getDateFromFile(file, 'day');
-          if (!d) continue;
-          key = d.format('YYYY-MM-DD');
+          date = getDateFromFile(file, 'day');
         }
 
-        if (!file) continue;
-        if (!moment(key, 'YYYY-MM-DD').isBefore(today, 'day')) continue;
+        if (!file || !date || !date.isBefore(today, 'day')) continue;
 
         const entries = await this.readEntriesForFile(file);
-        if (entries.length === 0) continue;
+        const fresh = entries.filter(e => !isPrevious(file.path, e.lineIndex));
+        if (fresh.length === 0) continue;
 
-        const entry = entries[Math.floor(Math.random() * entries.length)];
-        this.randomPick = { date: moment(key, 'YYYY-MM-DD'), filePath: file.path, entry };
+        const entry = fresh[Math.floor(Math.random() * fresh.length)];
+        this.randomPick = { date: date.clone().startOf('day'), filePath: file.path, entry };
         return;
       }
 
-      this.randomPick = null;
+      // Keep showing the current note rather than blanking the card.
+      this.randomPick = previous;
     } finally {
       this.randomPickLoading = false;
     }
@@ -1128,22 +1424,22 @@ export class JournalCaptureView extends ItemView {
     }
     await this.plugin.saveSettings();
 
-    if (this.timelineMode === 'favorites') {
-      // In the favorites list, un-favoriting should remove the row entirely.
-      void this.loadFavorites();
-    } else if (heartEl) {
+    if (heartEl) {
       heartEl.toggleClass('is-active', this.isFavorite(day.filePath, entry.lineIndex));
       heartEl.setAttr('aria-label',
         this.isFavorite(day.filePath, entry.lineIndex) ? t('favorites.remove') : t('favorites.add'));
     }
-    // Keep any other open capture views' hearts in sync.
-    this.app.workspace.getLeavesOfType(CAPTURE_VIEW_TYPE).forEach(leaf => {
-      if (leaf.view instanceof JournalCaptureView) leaf.view.refreshFavoriteHearts();
-    });
+    // Keep this and every other open capture view in sync.
+    this.syncFavoritesAcrossViews();
   }
 
-  /** Re-sync every rendered heart in this view from current settings. */
-  public refreshFavoriteHearts(): void {
+  /**
+   * Re-sync every rendered heart in this view from current settings.
+   * @param reloadBoard the list changed somewhere other than this view's
+   *   favorites page, so a favorites page showing here reloads.
+   */
+  public refreshFavoriteHearts(reloadBoard = false): void {
+    if (reloadBoard && this.timelineMode === 'favorites') void this.loadFavorites();
     this.containerEl.querySelectorAll<HTMLElement>('.jp-fav-icon').forEach(heart => {
       const path = heart.dataset.jpFavPath;
       const line = heart.dataset.jpFavLine;
@@ -1154,8 +1450,6 @@ export class JournalCaptureView extends ItemView {
       heart.setAttr('title', isFav ? t('favorites.remove') : t('favorites.add'));
       heart.setAttr('aria-pressed', String(isFav));
     });
-    // Wide layout: the favorites card is a pure snapshot of settings.favorites,
-    // so a repaint is enough (no file reads, no reconcile pass).
     if (this.isWideLayout) this.paintSidePanel(false);
   }
 
@@ -1645,6 +1939,16 @@ export class JournalCaptureView extends ItemView {
     homeBtn.createSpan({ text: t('timeline.home') });
     homeBtn.addEventListener('click', () => this.restoreDailyMode());
 
+    // Names the tag or day the stream is narrowed to; click to clear it.
+    this.filterChipEl = bar.createEl('button', {
+      cls: 'jp-timeline-filter-chip',
+      attr: { type: 'button', 'aria-label': t('capture.clearFilter'), title: t('capture.clearFilter') },
+    });
+    this.filterChipLabelEl = this.filterChipEl.createSpan();
+    setIcon(this.filterChipEl.createSpan({ cls: 'jp-timeline-filter-chip-x' }), 'x');
+    this.filterChipEl.addEventListener('click', () => this.restoreDailyMode());
+    this.filterChipEl.hide();
+
     bar.createDiv({ cls: 'jp-timeline-toolbar-spacer' });
 
     // Right — action group: planning cards + search + random-review + filter
@@ -1688,6 +1992,7 @@ export class JournalCaptureView extends ItemView {
       cls: 'jp-timeline-toolbar-btn jp-timeline-filter-btn',
       attr: { 'aria-label': t('capture.filter'), title: t('capture.filter') },
     });
+    this.filterBtn = filterBtn;
     this.updateFilterBtn(filterBtn);
     filterBtn.addEventListener('click', (evt) => {
       const menu = new Menu();
@@ -1706,6 +2011,7 @@ export class JournalCaptureView extends ItemView {
               this.entryFilter = o.key;
               this.updateFilterBtn(filterBtn);
               this.applyEntryFilter();
+              this.saveViewState();
             }),
         );
       }
@@ -1849,8 +2155,8 @@ export class JournalCaptureView extends ItemView {
   }
 
   /**
-   * Scan every daily note's Journal section and collect every tag found,
-   * minus preset tags. Async — reads each file via `cachedRead`. Each tag
+   * Scan every daily note's Journal section and collect every tag found
+   * (preset tags included — the tag menu filters them out itself). Async — reads each file via `cachedRead`. Each tag
    * records its total usage count and how recently it was last used (0 =
    * today), so the menu can rank frequent/recent tags. Results are cached in
    * `diaryTagsCache`; the cache is reset when a daily note changes.
@@ -1861,7 +2167,6 @@ export class JournalCaptureView extends ItemView {
 
     this.diaryTagsLoading = true;
     try {
-      const preset = new Set(this.collectPresetTags());
       const collected = new Map<string, { count: number; lastUsed: number }>();
       const today = moment().startOf('day');
 
@@ -1880,7 +2185,6 @@ export class JournalCaptureView extends ItemView {
           );
           if (!section) continue;
           for (const tag of extractTags(content.slice(section.from, section.to))) {
-            if (preset.has(tag)) continue;
             const stat = collected.get(tag);
             if (stat) {
               stat.count++;
@@ -1894,6 +2198,8 @@ export class JournalCaptureView extends ItemView {
         }
       }
       this.diaryTagsCache = collected;
+      this.railTags = sortRailTags([...collected].map(([tag, stat]) => ({ tag, count: stat.count })));
+      this.paintRail();
     } catch (err) {
       console.error('[Journal Partner] scan diary tags failed', err);
     } finally {
@@ -1904,6 +2210,8 @@ export class JournalCaptureView extends ItemView {
   /** Drop the diary-tag cache so the next tag-menu open rescans the vault. */
   private invalidateDiaryTags() {
     this.diaryTagsCache = null;
+    // The rail shows tags permanently, so it cannot wait for a menu to open.
+    this.scheduleRailTagsRefresh();
   }
 
   /** Sync the tag-filter button's active styling with `activeTagFilter`. */
@@ -1994,16 +2302,21 @@ export class JournalCaptureView extends ItemView {
   }
 
   /** Transition the capture timeline into `mode`, replacing any prior one. */
-  private setTimelineMode(mode: 'daily' | 'search' | 'tag' | 'review' | 'favorites') {
+  private setTimelineMode(mode: 'daily' | 'search' | 'tag' | 'review' | 'favorites' | 'date') {
     const prev = this.timelineMode;
     this.timelineMode = mode;
     this.syncReviewChrome();
+    if (mode !== 'date') this.activeDate = null;
+    // The favorites page is a reading surface: no composer or stream toolbar.
+    (this.containerEl.children[1] as HTMLElement | undefined)?.toggleClass('jp-mode-favorites', mode === 'favorites');
 
     this.inlineSearchBarEl.toggle(mode === 'search');
 
-    // In snapshot modes (review/search/tag) the capture tab button steps
+    // In snapshot modes (review/search/favorites) the capture tab button steps
     // aside so only the active mode's button stays lit.
     this.updateTabBtnStates();
+    this.syncFilterUi();
+    this.saveViewState();
 
     if (prev === 'search' && this.searchDebounceTimer !== null) {
       window.clearTimeout(this.searchDebounceTimer);
@@ -2051,6 +2364,11 @@ export class JournalCaptureView extends ItemView {
       this.exhausted = true;
       this.loadingMore = false;
       void this.loadReview();
+    } else if (mode === 'date') {
+      // date — one chosen day, no infinite scroll
+      this.exhausted = true;
+      this.loadingMore = false;
+      void this.loadDate();
     } else {
       // favorites — flat list of favorited entries, no infinite scroll
       this.exhausted = true;
@@ -2193,7 +2511,10 @@ export class JournalCaptureView extends ItemView {
     // snapshots that are cleared by setTimelineMode instead.
     this.timelineMode = 'daily';
     this.syncReviewChrome();
+    this.activeDate = null;
+    (this.containerEl.children[1] as HTMLElement | undefined)?.removeClass('jp-mode-favorites');
     this.updateTabBtnStates();
+    this.syncFilterUi();
     this.inlineSearchBarEl.hide();
     if (this.searchDebounceTimer !== null) {
       window.clearTimeout(this.searchDebounceTimer);
@@ -2370,7 +2691,8 @@ export class JournalCaptureView extends ItemView {
         if (section) {
           const text = content.slice(section.from, section.to);
           entries = parseJournalEntries(text, getTimestampPattern(this.plugin.settings));
-          if (this.timelineMode === 'review' && entries.length === 0) entries = this.parseLooseEntries(text);
+          const loose = this.timelineMode === 'review' || this.timelineMode === 'date';
+          if (loose && entries.length === 0) entries = this.parseLooseEntries(text);
         }
       }
     } catch (err) {
@@ -2682,6 +3004,9 @@ export class JournalCaptureView extends ItemView {
 
   /** Tear down all loaded day sections (Component scopes + DOM). */
   private disposeDays() {
+    this.favoritesBoard?.destroy();
+    this.favoritesBoard = null;
+    this.timelineEl?.removeClass('jp-timeline--board');
     for (const d of this.days) d.scope.unload();
     this.days = [];
   }
@@ -2860,8 +3185,11 @@ export class JournalCaptureView extends ItemView {
    * favorited first.
    */
   private async loadFavorites(): Promise<void> {
-    // Tear down any previously rendered favorites day (e.g. re-loading after an
-    // un-favorite) so its MarkdownRenderer scopes are released.
+    const version = ++this.favoritesVersion;
+    // A reload (refresh button, change elsewhere) keeps what was searched.
+    const query = this.favoritesBoard?.currentQuery() ?? '';
+    // Tear down any previously rendered board (e.g. re-loading after an edit)
+    // so its MarkdownRenderer scopes are released.
     this.disposeDays();
     this.timelineEl.empty();
 
@@ -2870,18 +3198,13 @@ export class JournalCaptureView extends ItemView {
       return;
     }
 
-    const favs = this.plugin.settings.favorites;
-    if (favs.length === 0) {
-      this.renderTopLevelMessage(t('favorites.empty'));
-      return;
-    }
-
     // Reconcile against the live notes: resolve each favorite's file by date,
     // re-parse its section, and keep only entries that still exist. Deleting an
     // entry above a favorite shifts its lineIndex, so fall back to matching the
     // timestamp when the stored lineIndex no longer points at it.
+    const favs = this.plugin.settings.favorites;
     const allNotes = getAllDailyNotes();
-    const survivors: Array<{ favorite: FavoriteEntry; entry: JournalEntry }> = [];
+    const survivors: FavoriteCard[] = [];
     let relocated = false;
     let stale = 0;
 
@@ -2925,77 +3248,93 @@ export class JournalCaptureView extends ItemView {
       }
     }
 
-    if (this.timelineMode !== 'favorites') return;
+    const current = () => this.timelineMode === 'favorites' && version === this.favoritesVersion;
+    if (!current()) return;
     if (stale > 0 || relocated) {
       this.plugin.settings.favorites = survivors.map(row => row.favorite);
       await this.plugin.saveSettings();
       if (stale > 0) new Notice(t('favorites.staleRemoved', { n: stale }));
-      if (this.timelineMode !== 'favorites') return;
+      if (!current()) return;
     }
 
-    if (survivors.length === 0) {
-      this.renderTopLevelMessage(t('favorites.empty'));
-      return;
-    }
-
-    // Newest favorited first.
-    survivors.sort((a, b) => b.favorite.favoritedAt - a.favorite.favoritedAt);
-
-    // Single wrapper day so rows share the timeline's left spine spacing.
+    // One scope owns every card's rendered Markdown; disposeDays releases it.
     const day: DaySection = {
       date: moment(),
-      el: createDiv({ cls: 'jp-timeline-day jp-fav-day' }),
+      el: createDiv({ cls: 'jp-fav-board-host' }),
       scope: new Component(),
       filePath: null,
     };
     day.scope.load();
-
-    const headerRow = day.el.createDiv({ cls: 'jp-timeline-entry jp-timeline-entry--header' });
-    headerRow.createDiv({ cls: 'jp-timeline-dot jp-timeline-dot--header' });
-    const headerCard = headerRow.createDiv({ cls: 'jp-timeline-header-card' });
-    const headerText = headerCard.createDiv({ cls: 'jp-timeline-header-text' });
-    headerText.createDiv({ cls: 'jp-timeline-header-title', text: t('tab.favorites') });
-    headerText.createDiv({
-      cls: 'jp-timeline-header-sub',
-      text: this.countLabel(survivors.length, 'daily'),
-    });
-
-    for (const { favorite, entry } of survivors) {
-      this.renderFavoriteRow(day, favorite, entry);
-    }
-
+    this.timelineEl.addClass('jp-timeline--board');
     this.timelineEl.appendChild(day.el);
     this.days = [day];
+
+    this.favoritesBoard = new FavoritesBoard(day.el, {
+      toDate: key => moment(key, 'YYYY-MM-DD'),
+      refresh: () => void this.loadFavorites(),
+      renderBody: (el, card) => {
+        void MarkdownRenderer.render(this.app, card.entry.text, el, card.favorite.filePath, day.scope)
+          .then(() => this.hookUpLinks(el, card.favorite.filePath));
+      },
+      showDay: card => this.showDate(moment(card.favorite.date, 'YYYY-MM-DD')),
+      openNote: card => void this.openDailyNoteByDate(moment(card.favorite.date, 'YYYY-MM-DD')),
+      copy: card => void this.copyEntry(card.entry),
+      share: card => this.shareEntry(this.cardDay(card), card.entry),
+      remove: async card => {
+        const key = favoriteKey(card.favorite);
+        this.plugin.settings.favorites = this.plugin.settings.favorites
+          .filter(f => favoriteKey(f) !== key);
+        await this.saveFavoritesAndSync();
+      },
+      restore: async card => {
+        const key = favoriteKey(card.favorite);
+        if (!this.plugin.settings.favorites.some(f => favoriteKey(f) === key)) {
+          this.plugin.settings.favorites.push(card.favorite);
+        }
+        await this.saveFavoritesAndSync();
+      },
+    });
+    if (query) this.favoritesBoard.setQuery(query);
+    this.favoritesBoard.setCards(survivors);
   }
 
-  /** Render one favorite as a timeline row inside the favorites day. */
-  private renderFavoriteRow(day: DaySection, fav: FavoriteEntry, entry: JournalEntry): void {
-    const row = day.el.createDiv({ cls: 'jp-timeline-entry jp-fav-row' });
-    row.setAttr('data-tags', extractTags(fav.text).join(' '));
+  /** A day handle for actions that take one (share) on a favorite card. */
+  private cardDay(card: FavoriteCard): DaySection {
+    return this.pickDay({ date: moment(card.favorite.date, 'YYYY-MM-DD'), filePath: card.favorite.filePath });
+  }
 
-    row.createDiv({ cls: 'jp-timeline-dot jp-timeline-dot--filled' });
+  /** A day handle for an entry shown outside the timeline. */
+  private pickDay(pick: { date: moment.Moment; filePath: string }): DaySection {
+    return { date: pick.date.clone(), el: this.timelineEl, scope: this, filePath: pick.filePath };
+  }
 
-    const head = row.createDiv({ cls: 'jp-timeline-entry-head' });
+  /** Persist the favorites list and repaint hearts and panels everywhere. */
+  private async saveFavoritesAndSync(): Promise<void> {
+    // Called by the favorites page itself, which already shows the change.
+    try {
+      await this.plugin.saveSettings();
+    } catch (err) {
+      console.error('[Journal Partner] save favorites failed', err);
+      new Notice(t('favorites.toggleFailed'));
+      throw err;
+    }
+    this.syncFavoritesAcrossViews(true);
+  }
 
-    // Date + timestamp chip on the row head.
-    const dateMoment = moment(fav.date, 'YYYY-MM-DD');
-    const whenLabel = `${formatDate(dateMoment)} · ${weekdayShort(dateMoment.day())} · ${fav.timestamp}`;
-    head.createSpan({ cls: 'jp-timestamp', text: whenLabel });
-
-    const sourceDay = { ...day, filePath: fav.filePath, date: dateMoment };
-    this.addEntryActions(head, sourceDay, entry);
-
-    // Body: live text (reconciled) rendered as markdown.
-    const bubble = row.createDiv({ cls: 'jp-timeline-bubble' });
-    void MarkdownRenderer.render(this.app, fav.text, bubble, fav.filePath, day.scope)
-      .then(() => this.finishEntryRender(head, bubble, fav.filePath));
-
-    // Clicking the row opens the daily note.
-    row.addEventListener('click', (evt: MouseEvent) => {
-      if ((evt.target as HTMLElement).closest('.jp-fav-icon')) return;
-      if ((evt.target as HTMLElement).closest('a')) return;
-      void this.openDailyNoteByDate(dateMoment);
-    });
+  /**
+   * Re-sync hearts in this and every other open capture view, and reload any
+   * favorites page that is showing.
+   * @param fromBoard the change came from this view's favorites page, which
+   *   updated its cards in place; reloading it would drop the undo toast.
+   */
+  private syncFavoritesAcrossViews(fromBoard = false): void {
+    for (const type of [CAPTURE_VIEW_TYPE, HOME_VIEW_TYPE]) {
+      for (const leaf of this.app.workspace.getLeavesOfType(type)) {
+        if (leaf.view instanceof JournalCaptureView) {
+          leaf.view.refreshFavoriteHearts(!(fromBoard && leaf.view === this));
+        }
+      }
+    }
   }
 
   // ── Stats pane ──────────────────────────────────────────────────────────
@@ -3013,6 +3352,7 @@ export class JournalCaptureView extends ItemView {
       this.switchTab('capture');
       if (this.timelineMode !== 'daily') this.restoreDailyMode();
     });
+    this.statsRangeEl = this.statsToolbarEl.createDiv({ cls: 'jp-stats-range' });
 
     const periods = this.statsToolbarEl.createDiv({ cls: 'jp-stats-periods' });
     for (const period of ['week', 'month', 'year', 'all'] as const) {
@@ -3024,6 +3364,7 @@ export class JournalCaptureView extends ItemView {
         this.statsPeriod = period;
         for (const item of Array.from(periods.children)) item.setAttr('aria-pressed', String(item === button));
         if (this.allTimeStats && !this.statsLoading) this.renderStatsContent();
+        this.saveViewState();
       });
     }
 
@@ -3047,9 +3388,17 @@ export class JournalCaptureView extends ItemView {
     }, 300);
   }
 
-  /** Load + render stats for all available years. */
-  private async loadAllStats(): Promise<void> {
-    if (this.statsLoading) return;
+  /** Load + render stats for all available years; one scan at a time. */
+  private loadAllStats(): Promise<void> {
+    if (this.statsLoadPromise !== null) return this.statsLoadPromise;
+    const run = this.scanAllStats().finally(() => {
+      if (this.statsLoadPromise === run) this.statsLoadPromise = null;
+    });
+    this.statsLoadPromise = run;
+    return run;
+  }
+
+  private async scanAllStats(): Promise<void> {
     this.statsLoading = true;
 
     this.renderStatsLoading();
@@ -3110,6 +3459,8 @@ export class JournalCaptureView extends ItemView {
       this.allTimeStats = computeAllTimeStats([...this.allYearStats.values()]);
 
       this.renderStatsContent();
+      // The side panel and the rail calendar read the same numbers.
+      if (this.isWideLayout) this.paintSidePanel(false);
     } catch (err) {
       console.error('[Journal Partner] stats load failed', err);
       this.renderStatsError(t('notice.statsLoadFailed', { msg: err instanceof Error ? err.message : String(err) }));
@@ -3148,253 +3499,99 @@ export class JournalCaptureView extends ItemView {
     if (!allTime) return;
 
     const period = this.statsPeriod;
+    const years = [...this.allYearStats.values()];
+    const today = moment().startOf('day');
     const unit = period === 'week' ? 'isoWeek' : period === 'all' ? 'year' : period;
     const start = this.statsDate.clone().startOf(unit);
     const end = this.statsDate.clone().endOf(unit);
-    const scoped = period === 'all' ? null : summarizeStatsPeriod([...this.allYearStats.values()],
-      start.format('YYYY-MM-DD'), end.format('YYYY-MM-DD'));
-    const summary = scoped ?? allTime;
-    if (period !== 'all') {
-      const nav = this.statsBodyEl.createDiv({ cls: 'jp-stats-range' });
+    const summarize = (from: moment.Moment, to: moment.Moment) =>
+      summarizeStatsPeriod(years, from.format('YYYY-MM-DD'), to.format('YYYY-MM-DD'));
+    const scoped = period === 'all' ? null : summarize(start, end);
+
+    // Toolbar: the period title with its arrows, or the year range overall.
+    this.statsRangeEl.empty();
+    if (period === 'all') {
+      const span = allTime.yearsWithData;
+      this.statsRangeEl.createSpan({
+        cls: 'jp-stats-range-title',
+        text: span.length ? t('stats.yearsRange', { start: span[0], end: span[span.length - 1] }) : t('stats.noData'),
+      });
+    } else {
       const step = (direction: -1 | 1) => {
         const label = t(direction === -1 ? 'stats.previous' : 'stats.next');
-        const button = nav.createEl('button', { cls: 'clickable-icon', attr: { type: 'button', 'aria-label': label, title: label } });
+        const button = this.statsRangeEl.createEl('button', { cls: 'clickable-icon', attr: { type: 'button', 'aria-label': label, title: label } });
         setIcon(button, direction === -1 ? 'chevron-left' : 'chevron-right');
         button.addEventListener('click', () => {
           this.statsDate = start.clone().add(direction, period);
           this.renderStatsContent();
-          this.statsBodyEl.querySelectorAll<HTMLButtonElement>('.jp-stats-range button')[direction === -1 ? 0 : 1]?.focus();
+          this.statsRangeEl.querySelectorAll<HTMLButtonElement>('button')[direction === -1 ? 0 : 1]?.focus();
         });
+        return button;
       };
       step(-1);
-      const title = period === 'year' ? start.format('YYYY') : period === 'month'
+      const title = period === 'year' ? start.format(isChinese() ? 'YYYY 年' : 'YYYY') : period === 'month'
         ? start.format(isChinese() ? 'YYYY年M月' : 'MMMM YYYY') : `${formatDate(start)} – ${end.year() !== start.year() ? formatDate(end) : end.format(isChinese() ? (start.month() === end.month() ? 'D日' : 'M月D日') : 'MMM D')}`;
-      nav.createSpan({ text: title });
-      step(1);
+      this.statsRangeEl.createSpan({ cls: 'jp-stats-range-title', text: title });
+      // Nothing to see after the current period.
+      step(1).disabled = start.clone().add(1, period).isAfter(today, 'day');
     }
+
+    // 1. Summary, compared with the previous period.
+    const previousStart = start.clone().subtract(1, period === 'all' ? 'year' : period);
+    const previousEnd = previousStart.clone().endOf(unit);
+    renderSummaryCard(this.statsBodyEl, {
+      summary: scoped ?? allTime,
+      caption: t(period === 'all' ? 'stats.wordsAllTime' : 'stats.wordsPeriod'),
+      previous: period === 'all' ? undefined : summarize(previousStart, previousEnd),
+      previousLabel: period === 'all' ? undefined : t(`stats.prev.${period}`),
+      hasRecordings: allTime.totalAudios > 0,
+    });
+
+    // 2. The period's chart. Clicking a day shows it in the timeline.
+    const openDay = (day: moment.Moment) => this.showDate(day);
     if ((period === 'week' || period === 'month') && scoped) {
-      renderStatsPeriodChart(this.statsBodyEl, period, start, end, scoped.dailyMap, day => void this.openDailyNoteByDate(day));
-    }
-    const hero = this.statsBodyEl.createDiv({ cls: 'jp-stats-hero' });
-    const top = hero.createDiv({ cls: 'jp-stats-hero-top' });
-
-    const numLine = top.createDiv({ cls: 'jp-stats-hero-number' });
-    if (isChinese()) {
-      const formatted = formatChineseWordCount(summary.totalWords);
-      if (formatted.includes('万')) {
-        const [num] = formatted.split(' ');
-        numLine.createSpan({ cls: 'jp-stats-hero-num', text: num });
-        numLine.createSpan({ cls: 'jp-stats-hero-unit', text: t('stats.tenThousandWord') });
-      } else {
-        numLine.createSpan({ cls: 'jp-stats-hero-num', text: formatted });
-        numLine.createSpan({ cls: 'jp-stats-hero-unit', text: t('stats.word') });
-      }
-    } else {
-      // English: show the full number with thousands separators — the "万"
-      // unit has no natural English equivalent.
-      numLine.createSpan({ cls: 'jp-stats-hero-num', text: summary.totalWords.toLocaleString('en-US') });
-      numLine.createSpan({ cls: 'jp-stats-hero-unit', text: t('stats.word') });
-    }
-
-    if (period === 'all') {
-      const years = allTime.yearsWithData;
-      const subtitle = years.length ? t('stats.yearsRange', { start: years[0], end: years[years.length - 1] }) : t('stats.noData');
-      top.createDiv({ cls: 'jp-stats-hero-sub', text: subtitle });
-    }
-
-    const grid = hero.createDiv({ cls: 'jp-stats-hero-kpis' });
-    this.makeStatsKPI(grid, 'file-text', `${summary.writingDays}`, t('stats.dayUnit'), t('stats.writingDays'));
-    this.makeStatsKPI(grid, 'pencil', `${summary.totalEntries}`, t('stats.entryUnit'), t('stats.totalEntries'));
-    this.makeStatsKPI(grid, 'mic', `${summary.totalAudios}`, t('stats.audioUnit'), t('stats.recordings'));
-    this.makeStatsKPI(grid, 'flame', `${summary.longestStreak}`, t('stats.dayUnit'), t('stats.longestStreak'));
-
-    if (period === 'week' || period === 'month') return;
-    if (period === 'year') {
-      const year = start.year();
-      this.renderStatsHeatmapSection(year, this.allYearStats.get(year) ?? computeYearStats(year, [], this.plugin.settings.timestampPattern));
+      renderStatsPeriodChart(this.statsBodyEl, period, start, end, scoped.dailyMap, openDay);
       return;
     }
-    // ── Per-year heatmaps ─────────────────────────────────────────────────
-    const years = [...this.allYearStats.keys()].sort((a, b) => b - a);
-    for (const year of years) {
-      const ys = this.allYearStats.get(year);
-      this.renderStatsHeatmapSection(year, ys);
+    const yearList = period === 'year'
+      ? [start.year()]
+      : [...this.allYearStats.keys()].sort((a, b) => b - a);
+    for (const year of yearList) {
+      this.renderStatsYearCard(year, today, openDay);
+      if (period === 'year') {
+        const dailyMap = this.allYearStats.get(year)?.dailyMap ?? new Map<string, DayStats>();
+        renderMonthBars(this.statsBodyEl, monthlyEntryCounts(dailyMap, year), year, today, month => {
+          this.statsPeriod = 'month';
+          this.statsDate = moment({ year, month, day: 1 });
+          this.syncStatsPeriodButtons();
+          this.renderStatsContent();
+        });
+      }
     }
   }
 
-  private makeStatsKPI(
-    parent: HTMLElement,
-    icon: string,
-    value: string,
-    unit: string,
-    label: string,
-  ) {
-    const card = parent.createDiv({ cls: 'jp-stats-kpi-card' });
-    const iconEl = card.createDiv({ cls: 'jp-stats-kpi-icon' });
-    setIcon(iconEl, icon);
-    const row = card.createDiv({ cls: 'jp-stats-kpi-row' });
-    row.createSpan({ cls: 'jp-stats-kpi-value', text: value });
-    if (unit) row.createSpan({ cls: 'jp-stats-kpi-unit', text: unit });
-    card.createDiv({ cls: 'jp-stats-kpi-label', text: label });
+  /** Reflect `statsPeriod` on the toolbar's segmented control. */
+  private syncStatsPeriodButtons(): void {
+    if (!this.statsToolbarEl) return;
+    const order = ['week', 'month', 'year', 'all'];
+    const buttons = Array.from(this.statsToolbarEl.querySelectorAll<HTMLButtonElement>('.jp-stats-periods button'));
+    buttons.forEach((button, index) => button.setAttr('aria-pressed', String(order[index] === this.statsPeriod)));
   }
 
-  private renderStatsHeatmapSection(year: number, stats: YearStats) {
-    const section = this.statsBodyEl.createDiv({ cls: 'jp-stats-heatmap-section' });
-
-    const header = section.createDiv({ cls: 'jp-stats-heatmap-header' });
-    header.createDiv({ cls: 'jp-stats-heatmap-title', text: isChinese() ? `${year} 年` : String(year) });
-
-    this.renderStatsHeatmap(
-      section.createDiv({ cls: 'jp-stats-heatmap-wrap' }),
-      stats,
-    );
-
-    // Legend
-    const legend = section.createDiv({ cls: 'jp-stats-legend' });
-    legend.createSpan({ cls: 'jp-stats-legend-label', text: t('stats.legendLess') });
-    for (let l = 0; l <= 4; l++) {
-      legend.createDiv({ cls: `jp-stats-cell level-${l}` });
-    }
-    legend.createSpan({ cls: 'jp-stats-legend-label', text: t('stats.legendMore') });
-
-    // Footer summary
-    const footer = section.createDiv({ cls: 'jp-stats-footer' });
-    footer.setText(
-      t('stats.footer', { days: stats.writingDays, words: stats.totalWords.toLocaleString('en-US'), entries: stats.totalEntries }) +
-        (stats.totalAudios > 0 ? t('stats.footerAudios', { n: stats.totalAudios }) : ''),
-    );
-  }
-
-  private renderStatsHeatmap(parent: HTMLElement, stats: YearStats) {
-    const year = stats.year;
-    const today = moment().startOf('day');
-    let todayWeek: number | null = null;
-
-    // All days of the year (date + per-day counts).
-    const allDays: { date: moment.Moment; entryCount: number; wordCount: number }[] = [];
-    const start = moment({ year, month: 0, day: 1 }).startOf('day');
-    const end = moment({ year, month: 11, day: 31 }).startOf('day');
-    for (let d = start.clone(); d.isSameOrBefore(end); d.add(1, 'day')) {
-      const ds = stats.dailyMap.get(d.format('YYYY-MM-DD'));
-      allDays.push({
-        date: d.clone(),
-        entryCount: ds?.entryCount ?? 0,
-        wordCount: ds?.wordCount ?? 0,
-      });
-    }
-
-    // Pad to a Monday-start grid. Sunday (0) becomes index 6, Monday (1)
-    // becomes 0, etc. Matches the "一/三/五" weekday labels.
-    const firstDow = allDays[0].date.day();
-    const startPad = firstDow === 0 ? 6 : firstDow - 1;
-    const paddedDays: (typeof allDays[number] | null)[] = [];
-    for (let i = 0; i < startPad; i++) paddedDays.push(null);
-    paddedDays.push(...allDays);
-    const totalWeeks = Math.ceil(paddedDays.length / 7);
-
-    // For each week, pick the month that owns the most cells in that week
-    // (cross-month weeks show the later month when it dominates, so labels
-    // track the real date spread instead of always drifting to January).
-    // Only label the first week each month wins, so the row reads 1月…12月
-    // left to right.
-    const weekMonth: (number | null)[] = [];
-    const monthLabeled = new Set<number>();
-    for (let w = 0; w < totalWeeks; w++) {
-      const counts = new Map<number, number>();
-      for (let dow = 0; dow < 7; dow++) {
-        const item = paddedDays[w * 7 + dow];
-        if (!item) continue;
-        const mo = item.date.month();
-        counts.set(mo, (counts.get(mo) ?? 0) + 1);
-      }
-      let best: number | null = null;
-      let bestCount = 0;
-      for (const [mo, n] of counts) {
-        if (n > bestCount) {
-          best = mo;
-          bestCount = n;
-        }
-      }
-      weekMonth.push(best);
-    }
-
-    const inner = parent.createDiv({ cls: 'jp-stats-heatmap-inner' });
-
-    // Weekday labels column
-    const labelsCol = inner.createDiv({ cls: 'jp-stats-daylabels' });
-    const dayLabels: Record<number, string> = { 0: heatmapWeekdayLabel(1), 2: heatmapWeekdayLabel(3), 4: heatmapWeekdayLabel(5) };
-    for (let i = 0; i < 7; i++) {
-      labelsCol.createDiv({ cls: 'jp-stats-daylabel', text: dayLabels[i] ?? '' });
-    }
-
-    const rightCol = inner.createDiv({ cls: 'jp-stats-heatmap-right' });
-
-    // Month-label row
-    const monthRow = rightCol.createDiv({ cls: 'jp-stats-monthrow' });
-    for (let w = 0; w < totalWeeks; w++) {
-      const mo = weekMonth[w];
-      // Show a label only the first time a month wins a week; later weeks of
-      // the same month are left blank (matches GitHub-style heatmaps).
-      let label = '';
-      if (mo !== null && !monthLabeled.has(mo)) {
-        monthLabeled.add(mo);
-        label = monthLabel(mo);
-      }
-      monthRow.createDiv({ cls: 'jp-stats-monthlabel', text: label });
-    }
-
-    // Cell grid
-    const grid = rightCol.createDiv({ cls: 'jp-stats-grid' });
-
-    for (let w = 0; w < totalWeeks; w++) {
-      const col = grid.createDiv({ cls: 'jp-stats-col' });
-      for (let dow = 0; dow < 7; dow++) {
-        const item = paddedDays[w * 7 + dow];
-        if (!item) {
-          col.createDiv({ cls: 'jp-stats-cell is-empty' });
-          continue;
-        }
-        const { date, entryCount, wordCount } = item;
-        const level = getHeatmapLevel(entryCount);
-        const isToday = date.isSame(today, 'day');
-        const isFuture = date.isAfter(today, 'day');
-        const classes =
-          `jp-stats-cell level-${level}` +
-          (isToday ? ' is-today' : '') +
-          (isFuture ? ' is-future' : '');
-        const cell = col.createDiv({ cls: classes });
-
-        const label = formatDate(date);
-        if (entryCount > 0) {
-          cell.setAttr('title', `${label} · ${entryCount} ${t('stats.entryUnit')} · ${wordCount} ${t('stats.word')}`);
-        } else {
-          cell.setAttr('title', isFuture ? label : `${label} · ${t('stats.notWritten')}`);
-        }
-
-        if (!isFuture) {
-          cell.addEventListener('click', () => void this.openDailyNoteByDate(date));
-        }
-
-        // Track which week column today's cell lands in, so we can scroll the
-        // heatmap to it after render (today should be visible, not hidden at
-        // the far right of the year).
-        if (isToday) todayWeek = w;
-      }
-    }
-
-    // Bring today into view: scroll the wrap so today's column sits roughly
-    // centered. Runs after the grid is laid out (rAF) so scrollLeft reflects
-    // the real widths. `parent` here is the `.jp-stats-heatmap-wrap` scroll
-    // container itself (see renderStatsHeatmapSection).
-    if (todayWeek !== null) {
-      window.requestAnimationFrame(() => {
-        const colEls = parent.querySelectorAll('.jp-stats-col');
-        const col = colEls[todayWeek] as HTMLElement | undefined;
-        if (!col) return;
-        const target = col.offsetLeft - (parent.clientWidth - col.clientWidth) / 2;
-        parent.scrollTo({ left: Math.max(0, target), behavior: 'auto' });
-      });
-    }
+  /** One year's heatmap card, with that year's totals in its header. */
+  private renderStatsYearCard(year: number, today: moment.Moment, openDay: (day: moment.Moment) => void): void {
+    const stats = this.allYearStats.get(year)
+      ?? computeYearStats(year, [], this.plugin.settings.timestampPattern);
+    const card = this.statsBodyEl.createDiv({ cls: 'jp-stats-card jp-stats-heatmap-section' });
+    const head = card.createDiv({ cls: 'jp-stats-card-head' });
+    head.createSpan({ cls: 'jp-stats-card-title', text: isChinese() ? `${year} 年` : String(year) });
+    const words = isChinese() ? formatChineseWordCount(stats.totalWords).replace(' ', '') : stats.totalWords.toLocaleString('en-US');
+    head.createSpan({
+      cls: 'jp-stats-card-note',
+      text: t('stats.yearNote', { days: stats.writingDays, words, entries: stats.totalEntries }),
+    });
+    renderYearHeatmap(card, { year, dailyMap: stats.dailyMap, today }, openDay);
+    renderHeatmapLegend(card);
   }
 
   /** Add a locate button to the right side of a day header card. */
@@ -3406,6 +3603,30 @@ export class JournalCaptureView extends ItemView {
     });
     setIcon(btn, 'crosshair');
     btn.addEventListener('click', () => void this.openDailyNoteByDate(day.date));
+  }
+
+  /** Open the daily note holding `entry`, with the cursor on its line. */
+  private async openEntryInNote(filePath: string, entry: JournalEntry): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(filePath);
+    if (!(file instanceof TFile)) {
+      new Notice(t('notice.fileNotFound'));
+      return;
+    }
+    let line = 0;
+    try {
+      const content = await this.app.vault.cachedRead(file);
+      const section = findSection(content, this.plugin.settings.targetHeading, this.plugin.settings.headingLevel);
+      // Entry line indices count from the section start, like the task toggle.
+      if (section) line = content.slice(0, section.from).split('\n').length - 1 + entry.lineIndex;
+    } catch (err) {
+      console.error('[Journal Partner] locate entry failed', err);
+    }
+    try {
+      await this.app.workspace.getLeaf(false).openFile(file, { active: true, eState: { line } });
+    } catch (err) {
+      console.error('[Journal Partner] open daily note failed', err);
+      new Notice(t('notice.openFailed'));
+    }
   }
 
   /** Open the daily note for `date` in a new center tab. */
@@ -6093,5 +6314,27 @@ class DeleteConfirmModal extends Modal {
 
   onClose(): void {
     this.contentEl.empty();
+  }
+}
+
+/**
+ * The capture view opened as a main-area tab.
+ *
+ * Same UI as the sidebar view — the layout follows the leaf's width — but it is
+ * a separate view type, so both can be open at once, and it resumes where the
+ * user left off instead of always starting on today's stream.
+ */
+export class JournalHomeView extends JournalCaptureView {
+  getViewType(): string {
+    return HOME_VIEW_TYPE;
+  }
+
+  protected persistsViewState(): boolean {
+    return true;
+  }
+
+  /** Coming back to a tab that was scrolled down must not jump to the input. */
+  protected focusesOnActivate(): boolean {
+    return (this.containerEl.children[1]?.scrollTop ?? 0) < 8;
   }
 }

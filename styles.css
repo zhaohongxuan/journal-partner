@@ -1,28 +1,109 @@
 /* ── Journal Partner ─────────────────────────────────────────────────────── */
 
-/* Share preview uses the export canvas, independent of the Obsidian theme. */
-.jp-share-modal { width: min(580px, 94vw); }
-.jp-share-content { display: flex; flex-direction: column; gap: 16px; }
-.jp-share-preview {
-  padding: 24px; border-radius: 12px; background: var(--background-secondary);
-  max-height: 55vh; overflow: auto; text-align: center;
+/* Share preview uses the export canvas, independent of the Obsidian theme.
+   Layout follows the WeRead plugin: preview on the left, settings on the right. */
+.modal.jp-share-modal { width: min(940px, 94vw); max-height: 92vh; }
+.jp-share-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 24px;
+  /* The preview pane matches the settings column, so the two read as one panel. */
+  align-items: stretch;
 }
-.jp-share-canvas { display: block; width: 100%; max-width: 390px; height: auto; margin: 0 auto; box-shadow: 0 6px 24px #00000016; }
+.jp-share-preview {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 320px;
+  max-height: 72vh;
+  padding: 20px;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--background-secondary);
+}
+.jp-share-canvas { display: block; width: 100%; max-width: 420px; height: auto; box-shadow: 0 8px 28px #00000018; }
 .jp-share-canvas[hidden], .jp-share-markdown-source { display: none; }
-.jp-share-templates, .jp-share-actions { display: flex; gap: 10px; }
-.jp-share-templates button, .jp-share-actions button { flex: 1; min-width: 0; }
-.jp-share-templates button { height: auto; padding: 10px; }
-.jp-share-templates button.is-selected { color: var(--text-on-accent); background: var(--interactive-accent); }
-.jp-share-options { display: flex; flex-wrap: wrap; gap: 12px 20px; }
-.jp-share-options label { display: flex; align-items: center; gap: 6px; font-size: var(--font-ui-small); }
-.jp-share-author { display: flex; align-items: center; gap: 14px; font-size: var(--font-ui-small); }
-.jp-share-author input { flex: 1; min-width: 0; }
-.jp-share-status, .jp-share-hint { color: var(--text-muted); font-size: var(--font-ui-smaller); }
-.jp-share-status:empty { display: none; }
-.jp-share-actions button { height: auto; padding: 10px; }
-@media (max-width: 480px) {
-  .jp-share-preview { padding: 12px; max-height: 45vh; }
-  .jp-share-content { gap: 12px; }
+
+.jp-share-controls { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.jp-share-section { display: flex; flex-direction: column; gap: 8px; }
+.jp-share-section-title { font-size: var(--font-ui-small); font-weight: 600; color: var(--text-normal); }
+
+.jp-share-templates { display: grid; gap: 8px; }
+.jp-share-modal button.jp-share-template {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  height: auto;
+  min-height: 58px;
+  padding: 9px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-primary);
+  box-shadow: none;
+  text-align: left;
+  white-space: normal;
+}
+.jp-share-modal button.jp-share-template:hover { border-color: var(--background-modifier-border-hover); }
+.jp-share-modal button.jp-share-template.is-selected {
+  border-color: var(--interactive-accent);
+  background: color-mix(in srgb, var(--interactive-accent) 7%, var(--background-primary));
+  box-shadow: 0 0 0 1px var(--interactive-accent);
+}
+.jp-share-template-labels { min-width: 0; }
+.jp-share-template strong { display: block; font-size: var(--font-ui-small); }
+.jp-share-template small { display: block; margin-top: 2px; font-size: 11px; line-height: 1.45; color: var(--text-muted); }
+/* Swatches mirror the canvas palettes in share-card-renderer.ts. */
+.jp-share-swatch {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 38px;
+  border-radius: 3px;
+  border: 1px solid #ded9c8;
+  background: #f8f5ed;
+}
+.jp-share-swatch.is-paper { background: linear-gradient(#f8f5ed 0 0) padding-box, #f8f5ed; box-shadow: inset 0 -10px 0 -6px #dddfd2; }
+.jp-share-swatch.is-calendar { background: linear-gradient(#6f8059 0 11px, #fffef9 11px); border-color: #dddfd2; }
+.jp-share-swatch.is-night { background: #243c32; border-color: #506254; box-shadow: inset 0 -10px 0 -6px #b6c79d; }
+
+.jp-share-options {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.jp-share-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: var(--font-ui-small);
+  cursor: pointer;
+}
+.jp-share-option + .jp-share-option { border-top: 1px solid var(--background-modifier-border); }
+.jp-share-option:hover { background: var(--background-modifier-hover); }
+.jp-share-author-input { width: 100%; min-width: 0; }
+
+.jp-share-status { min-height: 1.5em; color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.5; }
+.jp-share-actions { display: grid; gap: 8px; }
+.jp-share-actions button { height: auto; min-height: 36px; padding: 8px 12px; }
+.jp-share-actions button[hidden] { display: none; }
+.jp-share-hint { color: var(--text-faint); font-size: 11px; line-height: 1.6; }
+
+@media (max-width: 720px) {
+  .jp-share-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .jp-share-preview { min-height: 180px; max-height: 46vh; padding: 12px; }
+  .jp-share-canvas { max-width: 360px; }
+  .jp-share-templates { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .jp-share-modal button.jp-share-template { justify-content: center; gap: 6px; min-height: 44px; padding: 8px 4px; }
+  .jp-share-template small, .jp-share-swatch { display: none; }
+  .jp-share-controls { gap: 12px; }
+  .jp-share-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 
@@ -115,6 +196,7 @@
 /* ── Quick-capture sidebar view ─────────────────────────────────────────── */
 
 .jp-capture-root {
+  --jp-fav-serif: ui-serif, 'Songti SC', 'Noto Serif CJK SC', 'Source Han Serif SC', serif;
   --jp-tl-line: var(--jp-ts-bg, #ede9fe);
   --jp-tl-dot: var(--jp-ts-color, #7c3aed);
   --jp-tl-dot-ring: color-mix(in srgb, var(--jp-tl-dot) 35%, transparent);
@@ -2089,40 +2171,58 @@ body.is-mobile .jp-tab-bar {
 .jp-pane-stats {
   --jp-stats-accent: var(--jp-ts-color, #7c3aed);
   --jp-stats-accent-soft: var(--jp-ts-bg, #ede9fe);
-  --jp-stats-cell-size: 11px;
-  --jp-stats-cell-gap: 3px;
+  --jp-stats-tint: color-mix(in srgb, var(--jp-stats-accent) 10%, transparent);
 }
 
-/* Stats toolbar — page title sits in the tab bar above */
+/* Toolbar: back · period title with arrows · period switch, one row. */
 .jp-stats-toolbar {
   display: flex;
   align-items: center;
-}
-.jp-stats-periods {
-  display: flex;
-  gap: 2px;
-  margin-inline-start: auto;
-  padding: 2px;
-  background: var(--background-secondary);
-  border-radius: 8px;
-}
-.jp-stats-periods button {
-  background: transparent;
-  box-shadow: none;
-  padding: 3px 10px;
-  color: var(--text-muted);
-}
-.jp-stats-periods button[aria-pressed="true"] {
-  background: var(--background-primary);
-  color: var(--jp-stats-accent);
-  font-weight: 600;
+  gap: 8px;
+  min-height: 34px;
 }
 .jp-stats-range {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-width: 0;
   gap: 4px;
-  text-align: center;
+}
+.jp-stats-range-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.jp-stats-range .clickable-icon:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.jp-stats-periods {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  background: var(--background-modifier-hover);
+  border-radius: 8px;
+}
+.jp-stats-periods button {
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.jp-stats-periods button[aria-pressed="true"] {
+  background: var(--background-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+  color: var(--jp-stats-accent);
   font-weight: 600;
 }
 
@@ -2154,31 +2254,60 @@ body.is-mobile .jp-tab-bar {
   to { transform: rotate(360deg); }
 }
 
-/* Hero — combined total-words headline + inline KPI strip in one card.
-   Top half: the big "X 万 字" number with subtitle.
-   Bottom half: 4 compact KPIs in a grid, separated from the top by a hairline. */
-.jp-stats-hero {
-  padding: 12px 14px;
+/* Shared card chrome for the summary and every chart. */
+.jp-stats-hero,
+.jp-stats-card,
+.jp-period-card {
+  padding: 16px 18px;
   background: var(--background-primary);
   border: 1px solid var(--background-modifier-border);
   border-radius: 12px;
 }
+.jp-stats-card-head,
+.jp-period-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.jp-stats-card-title,
+.jp-period-head > span:first-child {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text-normal);
+}
+.jp-stats-card-note {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Summary: headline words + change badge, then four KPI tiles. */
+.jp-stats-hero {
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--jp-stats-accent) 8%, transparent), transparent 60%),
+    var(--background-primary);
+}
 .jp-stats-hero-top {
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--background-modifier-border);
-  margin-bottom: 10px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
 }
 .jp-stats-hero-number {
   display: flex;
   align-items: baseline;
   gap: 6px;
   color: var(--text-normal);
-  font-feature-settings: 'tnum';
+  font-variant-numeric: tabular-nums;
 }
 .jp-stats-hero-num {
-  font-size: 30px;
-  font-weight: 700;
-  line-height: 1.1;
+  font-size: 34px;
+  font-weight: 750;
+  line-height: 1.05;
   letter-spacing: -0.02em;
 }
 .jp-stats-hero-unit {
@@ -2187,176 +2316,141 @@ body.is-mobile .jp-tab-bar {
   color: var(--text-muted);
 }
 .jp-stats-hero-sub {
-  margin-top: 3px;
+  margin-top: 4px;
   font-size: 12px;
   color: var(--text-muted);
 }
+.jp-stats-change {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.jp-stats-change-icon { display: inline-flex; }
+.jp-stats-change-icon svg { width: 13px; height: 13px; }
+.jp-stats-change.is-up { background: color-mix(in srgb, #16a34a 12%, transparent); color: #15803d; }
+.jp-stats-change.is-down { background: color-mix(in srgb, #ea580c 12%, transparent); color: #c2410c; }
+.jp-stats-change.is-flat { background: var(--background-modifier-hover); color: var(--text-muted); }
+.theme-dark .jp-stats-change.is-up { color: #4ade80; }
+.theme-dark .jp-stats-change.is-down { color: #fb923c; }
 
-/* Inline KPI strip living inside the hero card. With 4 compact KPIs they
-   always fit on a single row — even on a narrow mobile capture pane. */
 .jp-stats-hero-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px 8px;
+  gap: 10px;
 }
 .jp-stats-kpi-card {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--background-secondary);
 }
 .jp-stats-kpi-icon {
-  display: inline-flex;
-  width: 14px;
-  height: 14px;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--jp-stats-tint);
   color: var(--jp-stats-accent);
 }
-.jp-stats-kpi-icon svg {
-  width: 13px;
-  height: 13px;
-}
+.jp-stats-kpi-icon svg { width: 15px; height: 15px; }
+.jp-stats-kpi-body { min-width: 0; }
 .jp-stats-kpi-row {
   display: flex;
   align-items: baseline;
   gap: 2px;
 }
 .jp-stats-kpi-value {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 700;
+  line-height: 1.2;
   color: var(--text-normal);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
 }
 .jp-stats-kpi-unit {
   font-size: 11px;
-  color: var(--text-muted);
   font-weight: 600;
+  color: var(--text-muted);
 }
 .jp-stats-kpi-label {
-  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
   color: var(--text-muted);
 }
 
-/* Heatmap section */
-.jp-stats-heatmap-section {
-  padding: 14px 16px;
-  background: var(--background-primary);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 12px;
-}
-.jp-stats-heatmap-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-.jp-stats-heatmap-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-normal);
-}
-/* The heatmap is naturally wider than a sidebar; allow horizontal scroll
-   so we don't squish the cells beyond readability. */
+/* Year heatmap: one grid whose week columns share the card width.
+   Row 1 holds month labels, column 1 the weekday labels. */
 .jp-stats-heatmap-wrap {
   overflow-x: auto;
   overflow-y: hidden;
-}
-.jp-stats-heatmap-inner {
-  display: flex;
-  gap: 6px;
-  min-width: max-content;
-}
-.jp-stats-daylabels {
-  display: grid;
-  grid-template-rows: repeat(7, var(--jp-stats-cell-size));
-  row-gap: var(--jp-stats-cell-gap);
-  padding-top: 16px;
-}
-.jp-stats-daylabel {
-  font-size: 10px;
-  color: var(--text-faint);
-  line-height: var(--jp-stats-cell-size);
-  height: var(--jp-stats-cell-size);
-  width: 12px;
-  text-align: right;
-}
-.jp-stats-heatmap-right {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.jp-stats-monthrow {
-  display: grid;
-  grid-auto-columns: var(--jp-stats-cell-size);
-  grid-auto-flow: column;
-  column-gap: var(--jp-stats-cell-gap);
-  height: 13px;
-}
-.jp-stats-monthlabel {
-  font-size: 10px;
-  color: var(--text-faint);
-  line-height: 13px;
-  white-space: nowrap;
-  width: 0;
-  overflow: visible;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
 }
 .jp-stats-grid {
   display: grid;
-  grid-auto-columns: var(--jp-stats-cell-size);
-  grid-auto-flow: column;
-  column-gap: var(--jp-stats-cell-gap);
+  grid-template-columns: 18px repeat(var(--jp-heat-weeks, 53), minmax(7px, 1fr));
+  grid-template-rows: 16px;
+  grid-auto-rows: auto;
+  gap: 3px;
+  max-width: calc(18px + var(--jp-heat-weeks, 53) * 19px);
 }
-.jp-stats-col {
-  display: grid;
-  grid-template-rows: repeat(7, var(--jp-stats-cell-size));
-  row-gap: var(--jp-stats-cell-gap);
+.jp-stats-daylabel {
+  grid-column: 1;
+  align-self: center;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--text-faint);
+}
+.jp-stats-monthlabel {
+  grid-row: 1;
+  width: 0;
+  overflow: visible;
+  white-space: nowrap;
+  font-size: 10.5px;
+  line-height: 16px;
+  color: var(--text-faint);
 }
 .jp-stats-cell {
-  width: var(--jp-stats-cell-size);
-  height: var(--jp-stats-cell-size);
-  border-radius: 2px;
+  aspect-ratio: 1;
+  min-width: 0;
+  border-radius: 3px;
   background: var(--background-modifier-border);
   cursor: pointer;
   transition: transform 0.1s ease;
 }
-.jp-stats-cell.is-empty {
-  background: transparent;
-  cursor: default;
-}
-.jp-stats-cell:hover:not(.is-empty):not(.is-future) {
-  transform: scale(1.3);
+.jp-stats-cell:hover:not(.is-future) {
+  transform: scale(1.25);
 }
 .jp-stats-cell.is-future {
   background: transparent;
   cursor: default;
-  outline: 1px dashed var(--background-modifier-border);
-  outline-offset: -1px;
+  box-shadow: inset 0 0 0 1px var(--background-modifier-border);
 }
 .jp-stats-cell.is-today {
   outline: 2px solid var(--jp-stats-accent);
   outline-offset: 1px;
 }
+/* 5-level ramp via color-mix so it follows the timestamp colour setting. */
+.jp-stats-cell.level-0 { background: color-mix(in srgb, var(--text-faint) 14%, transparent); }
+.jp-stats-cell.level-1 { background: color-mix(in srgb, var(--jp-stats-accent) 22%, var(--background-primary)); }
+.jp-stats-cell.level-2 { background: color-mix(in srgb, var(--jp-stats-accent) 45%, var(--background-primary)); }
+.jp-stats-cell.level-3 { background: color-mix(in srgb, var(--jp-stats-accent) 70%, var(--background-primary)); }
+.jp-stats-cell.level-4 { background: var(--jp-stats-accent); }
+.jp-stats-cell.is-future.level-0 { background: transparent; }
+.theme-dark .jp-stats-cell.level-0 { background: color-mix(in srgb, var(--text-faint) 18%, transparent); }
 
-/* 5-level purple ramp via color-mix so it reacts to the accent setting. */
-.jp-stats-cell.level-0 {
-  background: color-mix(in srgb, var(--text-faint) 14%, transparent);
-}
-.jp-stats-cell.level-1 {
-  background: color-mix(in srgb, var(--jp-stats-accent) 22%, var(--background-primary));
-}
-.jp-stats-cell.level-2 {
-  background: color-mix(in srgb, var(--jp-stats-accent) 45%, var(--background-primary));
-}
-.jp-stats-cell.level-3 {
-  background: color-mix(in srgb, var(--jp-stats-accent) 70%, var(--background-primary));
-}
-.jp-stats-cell.level-4 {
-  background: var(--jp-stats-accent);
-}
-
-/* Legend */
 .jp-stats-legend {
   display: flex;
   align-items: center;
@@ -2365,29 +2459,78 @@ body.is-mobile .jp-tab-bar {
   margin-top: 10px;
 }
 .jp-stats-legend .jp-stats-cell {
+  width: 10px;
   cursor: default;
 }
-.jp-stats-legend .jp-stats-cell:hover {
-  transform: none;
-}
+.jp-stats-legend .jp-stats-cell:hover { transform: none; }
 .jp-stats-legend-label {
+  padding: 0 3px;
   font-size: 10.5px;
   color: var(--text-faint);
-  padding: 0 3px;
 }
 
-/* Footer summary */
-.jp-stats-footer {
-  margin-top: 10px;
-  text-align: center;
-  font-size: 12px;
+/* Monthly bars in the year view. */
+.jp-stats-month-bars {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 6px;
+}
+.jp-stats-card .jp-stats-month-col {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+}
+.jp-stats-month-plot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 120px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text-faint) 7%, transparent);
+}
+.jp-stats-month-bar {
+  width: 100%;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--jp-stats-accent) 45%, var(--background-primary));
+  transition: background-color 0.15s ease;
+}
+.jp-stats-month-count {
+  position: absolute;
+  top: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
+.jp-stats-month-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: center;
+}
+.jp-stats-month-col:hover .jp-stats-month-bar,
+.jp-stats-month-col.is-current .jp-stats-month-bar { background: var(--jp-stats-accent); }
+.jp-stats-month-col.is-current .jp-stats-month-label { color: var(--jp-stats-accent); font-weight: 700; }
+.jp-stats-month-col.is-future { opacity: 0.45; cursor: default; }
 
-/* Dark theme: bump level-0 contrast so empty days don't disappear. */
-.theme-dark .jp-stats-cell.level-0 {
-  background: color-mix(in srgb, var(--text-faint) 18%, transparent);
+/* Narrow panes: two KPI tiles per row, compact cards. */
+.is-mobile .jp-stats-hero-kpis,
+.jp-capture-root:not(.jp-layout-wide) .jp-stats-hero-kpis {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+.jp-capture-root:not(.jp-layout-wide) :is(.jp-stats-hero, .jp-stats-card, .jp-period-card) {
+  padding: 12px 14px;
+}
+.jp-capture-root:not(.jp-layout-wide) .jp-stats-hero-num { font-size: 28px; }
 
 /* ── STT settings usage guide ───────────────────────────────────────────── */
 .jp-stt-guide {
@@ -2896,42 +3039,83 @@ body.is-mobile .jp-tab-bar {
   min-width: 180px;
 }
 
-/* ── Desktop workspace: writing + actionable cards ────────────────────── */
+/* ── Desktop workspace: navigation · writing · actionable cards ──────────
+   compact (narrower):   icon rail | writing
+   wide (view ≥ 800px):  icon rail | writing | cards
+   full (view ≥ 1120px): rail expands with a calendar and the tag list, and the
+                         three columns are capped and centred as one block.
+   Mobile has no rail (`jp-has-rail` is desktop only) and keeps the tab bar. */
 .jp-tab-btn.jp-desktop-search {
   display: none;
 }
+.jp-rail {
+  display: none;
+}
 
-.jp-capture-root.jp-layout-wide {
-  --jp-side-width: clamp(240px, 30%, 380px);
+/* One column: the rail is a slim strip so a 300px sidebar keeps its width. */
+.jp-capture-root.jp-has-rail {
+  --jp-rail-width: 32px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--jp-side-width);
+  grid-template-columns: var(--jp-rail-width) minmax(0, 1fr);
   grid-template-rows: minmax(min-content, 1fr);
   align-items: start;
-  gap: 0 clamp(12px, 2%, 24px);
+  column-gap: 8px;
+}
+.jp-capture-root.jp-has-rail > .jp-pane-capture,
+.jp-capture-root.jp-has-rail > .jp-pane-stats {
+  min-width: 0;
+  grid-column: 2;
+  grid-row: 1;
+  padding-top: 0;
+}
+
+.jp-capture-root.jp-layout-wide {
+  --jp-rail-width: 44px;
+  --jp-side-width: clamp(240px, 30%, 320px);
+  display: grid;
+  grid-template-columns: var(--jp-rail-width) minmax(0, 1fr) var(--jp-side-width);
+  grid-template-rows: minmax(min-content, 1fr);
+  align-items: start;
+  gap: 0 clamp(12px, 2%, 20px);
   padding: 16px clamp(12px, 2%, 20px) 24px;
   overflow-y: auto;
+}
+.jp-capture-root.jp-layout-full {
+  --jp-rail-width: 212px;
+  --jp-side-width: 320px;
+  grid-template-columns: var(--jp-rail-width) minmax(0, 700px) var(--jp-side-width);
+  justify-content: center;
+  column-gap: 24px;
+  padding: 20px 24px 24px;
 }
 .jp-capture-root.jp-layout-wide > .jp-pane-capture,
 .jp-capture-root.jp-layout-wide > .jp-pane-stats {
   min-width: 0;
-  grid-column: 1;
+  grid-column: 2;
   grid-row: 1;
   width: 100%;
   margin: 0 auto;
   padding-top: 0;
 }
+.jp-capture-root.jp-has-rail > .jp-rail,
 .jp-capture-root.jp-layout-wide > .jp-side-panel {
   min-width: 0;
-  grid-column: 2;
   grid-row: 1;
   align-self: start;
   position: sticky;
   top: 0;
   max-height: calc(var(--jp-workspace-height, 100vh) - 40px);
   overflow-y: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   display: flex;
   flex-direction: column;
+}
+.jp-capture-root.jp-has-rail > .jp-rail {
+  grid-column: 1;
+  gap: 4px;
+}
+.jp-capture-root.jp-layout-wide > .jp-side-panel {
+  grid-column: 3;
   gap: 12px;
   animation: jp-side-in 0.16s ease-out;
 }
@@ -2950,6 +3134,10 @@ body.is-mobile .jp-tab-bar {
   margin: 0;
   padding: 15px 16px;
 }
+/* What needs doing today leads the column; the snapshots follow. */
+.jp-layout-wide .jp-side-panel .jp-today-todos {
+  order: -1;
+}
 
 /* ── Random-review page: notes only ───────────────────────────────────────
    The dice page is for reading, so the composer and both planning cards fold
@@ -2963,12 +3151,303 @@ body.is-mobile .jp-tab-bar {
   display: none !important;
 }
 
-/* The wide workspace provides navigation through its sidebar cards. */
-.jp-capture-root.jp-layout-wide .jp-tab-bar { display: none; }
-/* Flatten only the static card wrapper so the heatmap can lead the live
-   planning widgets while stats refreshes leave their controls untouched. */
-.jp-layout-wide .jp-side-snapshots { display: contents; }
-.jp-layout-wide .jp-side-snapshots > .jp-side-card:first-child { order: -1; }
+/* ── Left rail ────────────────────────────────────────────────────────── */
+
+/* Navigation: the compact tab bar, restacked as a vertical list. */
+.jp-rail .jp-tab-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border-bottom: 0;
+}
+.jp-rail .jp-tab-btn.clickable-icon {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--text-muted);
+}
+.jp-rail .jp-tab-btn-label {
+  display: none;
+}
+.jp-rail .jp-tab-bar .jp-tab-btn.clickable-icon.is-active {
+  background: color-mix(in srgb, var(--jp-tl-dot) 12%, transparent);
+  color: var(--jp-tl-dot);
+  box-shadow: none;
+}
+.jp-layout-full .jp-rail .jp-tab-btn.clickable-icon {
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 0 10px;
+  font-size: var(--font-ui-small);
+}
+.jp-layout-full .jp-rail .jp-tab-btn-label {
+  display: inline;
+}
+.jp-layout-full .jp-rail .jp-tab-btn.clickable-icon.is-active {
+  font-weight: 600;
+}
+
+/* Calendar and tags only fit once the rail is a real column. */
+.jp-rail-section {
+  display: none;
+}
+.jp-layout-full .jp-rail-section {
+  display: block;
+}
+.jp-rail-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 24px;
+  margin: 18px 4px 6px 10px;
+}
+.jp-rail-title {
+  flex: 1;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-faint);
+}
+.jp-rail-nav.clickable-icon {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+}
+.jp-rail-nav svg {
+  width: 14px;
+  height: 14px;
+}
+.jp-rail-nav:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.jp-rail-cal {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  padding: 0 6px;
+  text-align: center;
+}
+.jp-rail-cal-wd {
+  padding: 2px 0 4px;
+  font-size: 10.5px;
+  color: var(--text-faint);
+}
+.jp-rail-cal .jp-rail-cal-day {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.jp-rail-cal .jp-rail-cal-day.has-entries {
+  color: var(--text-normal);
+}
+.jp-rail-cal .jp-rail-cal-day.has-entries::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--jp-tl-dot);
+  opacity: 0.75;
+}
+.jp-rail-cal .jp-rail-cal-day:not(:disabled):hover {
+  background: var(--background-modifier-hover);
+}
+.jp-rail-cal .jp-rail-cal-day:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.jp-rail-cal .jp-rail-cal-day.is-today {
+  box-shadow: inset 0 0 0 1.5px var(--jp-tl-dot);
+  color: var(--jp-tl-dot);
+  font-weight: 700;
+}
+.jp-rail-cal .jp-rail-cal-day.is-selected {
+  background: var(--jp-tl-dot);
+  color: var(--text-on-accent);
+}
+.jp-rail-cal .jp-rail-cal-day.is-selected::after {
+  background: var(--text-on-accent);
+  opacity: 1;
+}
+
+.jp-rail-tags {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.jp-rail-tags .jp-rail-tag {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.jp-rail-tags .jp-rail-tag:hover {
+  background: var(--background-modifier-hover);
+}
+.jp-rail-tag-hash {
+  color: var(--text-faint);
+}
+.jp-rail-tag-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jp-rail-tag-count {
+  font-size: 11.5px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.jp-rail-tags .jp-rail-tag.is-active {
+  background: color-mix(in srgb, var(--jp-tl-dot) 12%, transparent);
+  color: var(--jp-tl-dot);
+  font-weight: 600;
+}
+.jp-rail-tag.is-active .jp-rail-tag-hash {
+  color: var(--jp-tl-dot);
+}
+.jp-rail .jp-rail-more {
+  margin: 4px 0 0 4px;
+  padding: 2px 6px;
+  height: auto;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  font-size: 12px;
+  cursor: pointer;
+}
+.jp-rail .jp-rail-more:hover {
+  color: var(--jp-tl-dot);
+}
+.jp-rail-empty {
+  padding: 2px 10px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+/* ── Wide layout × card theme: one card per day ───────────────────────
+   Separate cards read as a wall of boxes in a 700px column, so a day's
+   entries join into a single card with hairline dividers. Rows hidden by a
+   filter carry an inline `display: none`; the corner rules skip them. */
+.jp-layout-wide.jp-timeline-theme-card .jp-timeline-entry:not(.jp-timeline-entry--header) {
+  margin: -1px 0 0;
+  padding: 11px 12px 12px 16px;
+  border-radius: 0;
+}
+.jp-layout-wide.jp-timeline-theme-card .jp-timeline-entry:not(.jp-timeline-entry--header, [style*="display: none"]):not(.jp-timeline-entry:not(.jp-timeline-entry--header, [style*="display: none"]) ~ *) {
+  margin-top: 0;
+  border-top-left-radius: 12px;
+  border-top-right-radius: 12px;
+}
+.jp-layout-wide.jp-timeline-theme-card .jp-timeline-entry:not(.jp-timeline-entry--header, [style*="display: none"]):not(:has(~ .jp-timeline-entry:not([style*="display: none"]))) {
+  border-bottom-left-radius: 12px;
+  border-bottom-right-radius: 12px;
+}
+.jp-layout-wide.jp-timeline-theme-card .jp-timeline-entry-head {
+  margin-bottom: 4px;
+  min-height: 26px;
+}
+.jp-layout-wide.jp-timeline-theme-card .jp-timeline-header-card {
+  padding: 0 2px 2px;
+  border-bottom: 0;
+}
+.jp-layout-wide.jp-timeline-theme-card .jp-timeline-day + .jp-timeline-day {
+  margin-top: 22px;
+}
+/* With the other actions faded out, a favorited heart would float mid-row. */
+.jp-layout-wide .jp-entry-actions .jp-fav-icon {
+  order: 1;
+}
+/* The task accent bar must not push a task's text out of line with memos. */
+.jp-layout-wide.jp-timeline-theme-card .jp-timeline-entry.jp-entry-task {
+  padding-inline-start: 14px;
+}
+/* Entry actions step back until the row is hovered or focused; a favorited
+   heart stays, since it is state rather than an action. */
+@media (hover: hover) {
+  .jp-layout-wide .jp-entry-actions .jp-entry-action {
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+  .jp-layout-wide .jp-timeline-entry:hover .jp-entry-action,
+  .jp-layout-wide .jp-timeline-entry:focus-within .jp-entry-action,
+  .jp-layout-wide .jp-entry-actions .jp-fav-icon.is-active {
+    opacity: 1;
+  }
+}
+
+/* Card links are text links; Obsidian's default button chrome is too heavy. */
+.jp-side-card .jp-side-card-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: auto;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Active tag / day filter, next to the timeline's home button. */
+.jp-timeline-toolbar .jp-timeline-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  max-width: 50%;
+  padding: 0 6px 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--jp-tl-dot) 12%, transparent);
+  box-shadow: none;
+  color: var(--jp-tl-dot);
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.jp-timeline-filter-chip > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.jp-timeline-filter-chip-x {
+  display: inline-flex;
+}
+.jp-timeline-filter-chip-x svg {
+  width: 12px;
+  height: 12px;
+}
 
 @keyframes jp-side-in {
   from {
@@ -3114,64 +3593,125 @@ body.is-mobile .jp-tab-bar {
   color: var(--text-muted);
 }
 
-/* Favorites preview */
-.jp-side-fav {
-  display: flex;
-  gap: 8px;
-  padding: 6px 4px;
-  border-radius: 8px;
-  cursor: pointer;
-}
-.jp-side-fav:hover {
-  background: var(--background-modifier-hover);
-}
-.jp-side-fav-heart {
-  flex-shrink: 0;
-  display: inline-flex;
-  margin-top: 2px;
-  color: #e11d48;
-}
-.jp-side-fav-heart svg {
-  width: 12px;
-  height: 12px;
-}
-.jp-side-fav-body {
-  min-width: 0;
-}
-.jp-side-fav-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-normal);
-}
-.jp-side-fav-date {
-  margin-top: 2px;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
 /* Random note */
 .jp-side-random {
   padding: 2px 0 10px;
   border-radius: 8px;
   cursor: pointer;
 }
-.jp-side-random-date {
-  margin-bottom: 4px;
-  font-size: 11px;
-  color: var(--text-muted);
+.jp-side-random-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
 }
+/* The day reads as accent text — no chip — and underlines on hover. */
+.jp-side-random .jp-side-random-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--jp-tl-dot);
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.jp-side-random .jp-side-random-date:hover {
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.jp-side-random-date-icon {
+  display: inline-flex;
+}
+.jp-side-random-date-icon svg {
+  width: 13px;
+  height: 13px;
+}
+.jp-side-random-date-day {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.jp-side-random-date-sub {
+  color: color-mix(in srgb, var(--jp-tl-dot) 75%, var(--text-muted));
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.jp-side-random-actions {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
+.jp-side-random .jp-side-random-action.clickable-icon {
+  width: 26px;
+  height: 26px;
+  padding: 5px;
+  color: var(--text-faint);
+}
+.jp-side-random .jp-side-random-action:hover {
+  color: var(--text-normal);
+}
+.jp-side-random .jp-side-random-action svg {
+  width: 15px;
+  height: 15px;
+}
+.jp-side-random .jp-side-random-action.is-active {
+  color: #e11d48;
+}
+.jp-side-random .jp-side-random-action.is-active svg {
+  fill: currentColor;
+}
+/* Rendered Markdown. Long notes fade out instead of a line clamp, which
+   would cut through images and lists. */
 .jp-side-random-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 5;
-  -webkit-box-orient: vertical;
+  position: relative;
+  max-height: 22em;
   overflow: hidden;
   font-size: 13.5px;
-  line-height: 1.6;
+  line-height: 1.65;
   color: var(--text-normal);
+  overflow-wrap: anywhere;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5em), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5em), transparent);
+}
+.jp-side-random-text:not(:has(> :nth-child(4))):not(:has(img, .internal-embed)) {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.jp-side-random-text > :first-child { margin-top: 0; }
+.jp-side-random-text > :last-child { margin-bottom: 0; }
+.jp-side-random-text p { margin: 0; }
+.jp-side-random-text p + p { margin-top: 0.5em; }
+.jp-side-random-text ul,
+.jp-side-random-text ol {
+  margin: 4px 0;
+  padding-left: 1.3em;
+}
+.jp-side-random-text img {
+  display: block;
+  max-width: 100%;
+  max-height: 180px;
+  margin: 6px 0;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.jp-side-random-text .internal-embed {
+  margin: 6px 0;
+}
+.jp-side-random-text a.tag {
+  font-size: 0.85em;
+}
+.jp-side-card-more-icon {
+  display: inline-flex;
+}
+.jp-side-card-more-icon svg {
+  width: 12px;
+  height: 12px;
 }
 .jp-side-reroll {
   display: flex;
@@ -3200,14 +3740,7 @@ body.is-mobile .jp-tab-bar {
 }
 
 /* Daily activity in week and month views. */
-.jp-period-card {
-  padding: 14px;
-  background: var(--background-primary);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-l);
-}
-.jp-period-head, .jp-period-legend { display: flex; align-items: center; }
-.jp-period-head { justify-content: space-between; margin-bottom: 14px; font-weight: 600; }
+.jp-period-legend { display: flex; align-items: center; }
 .jp-period-legend { gap: 3px; font-size: 11px; font-weight: 400; color: var(--text-muted); }
 .jp-period-legend .jp-month-tone { width: 8px; height: 8px; border-radius: 50%; }
 .jp-week-bars, .jp-month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
@@ -3217,13 +3750,29 @@ body.is-mobile .jp-tab-bar {
   text-align: center; font-variant-numeric: tabular-nums;
 }
 .jp-period-card button.jp-period-day { cursor: pointer; }
-.jp-period-card button.jp-period-day:is(:hover,:focus-visible) { outline: 2px solid var(--jp-stats-accent); outline-offset: -2px; }
+.jp-month-grid button.jp-period-day:is(:hover,:focus-visible) .jp-month-tone { box-shadow: 0 0 0 2px var(--jp-stats-accent); }
+.jp-week-bars button.jp-period-day:focus-visible { outline: 2px solid var(--jp-stats-accent); outline-offset: 2px; border-radius: 8px; }
+.jp-week-bars .jp-period-weekday { display: flex; justify-content: center; gap: 4px; }
+.jp-period-date { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.jp-week-bars [aria-current=date] .jp-period-date { color: var(--jp-stats-accent); }
 .jp-period-weekday { color: var(--text-muted); font-size: 12px; text-align: center; }
 .jp-week-bars .jp-period-day { display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
-.jp-week-plot { height: 108px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; border-bottom: 1px solid var(--background-modifier-border); }
-.jp-week-bar { width: 45%; max-width: 28px; background: var(--jp-stats-accent); border-radius: 4px 4px 0 0; }
-.jp-week-plot > .jp-week-bar:only-child { background: var(--background-modifier-border); }
-.jp-week-count { font-size: 12px; font-weight: 600; }
+.jp-week-plot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 140px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text-faint) 7%, transparent);
+}
+.jp-week-bar { width: 100%; border-radius: 8px; background: color-mix(in srgb, var(--jp-stats-accent) 45%, var(--background-primary)); }
+.jp-week-plot > .jp-week-bar:only-child { background: transparent; }
+.jp-week-count { position: absolute; top: 6px; font-size: 12px; font-weight: 650; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.jp-week-bars [aria-current=date] .jp-week-bar,
+.jp-week-bars button.jp-period-day:hover .jp-week-bar { background: var(--jp-stats-accent); }
+.jp-week-bars { gap: 8px; }
 .jp-week-bars [aria-current=date] .jp-period-weekday { color: var(--jp-stats-accent); font-weight: 700; }
 .jp-month-grid .jp-period-weekday { padding-bottom: 4px; }
 .jp-month-grid .jp-period-day { display: flex; align-items: center; justify-content: center; min-height: 32px; border-radius: 5px; font-size: 13px; }
@@ -3243,3 +3792,315 @@ body.is-mobile .jp-tab-bar {
 }
 .jp-month-grid [aria-current=date] .jp-month-tone { box-shadow: inset 0 0 0 2px var(--jp-stats-accent); font-weight: 700; }
 .jp-period-card .is-future { opacity: 0.5; }
+
+/* The favorites page is a reading surface: no composer, stream toolbar or
+   planning cards above it. */
+.jp-capture-root.jp-mode-favorites .jp-capture-sticky,
+.jp-capture-root.jp-mode-favorites .jp-planning-home {
+  display: none;
+}
+.jp-capture-root.jp-mode-favorites .jp-timeline {
+  margin-top: 0;
+}
+
+/* ── Favorites page: masonry of reading cards ────────────────────────────
+   Modelled on WeRead's favorites page. The board replaces the timeline in
+   `favorites` mode, so the timeline's spine is switched off around it. */
+.jp-timeline.jp-timeline--board {
+  padding-left: 0;
+}
+.jp-timeline.jp-timeline--board::before {
+  content: none;
+}
+.jp-fav-board {
+  container: jp-fav-board / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.jp-fav-board-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.jp-fav-board-bar .jp-fav-board-counts {
+  flex: none;
+}
+.jp-fav-board-controls {
+  display: flex;
+  align-items: center;
+  flex: 1 1 260px;
+  gap: 6px;
+  min-width: 0;
+}
+.jp-fav-board-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-primary);
+  color: var(--text-faint);
+}
+.jp-fav-board-search:focus-within {
+  border-color: var(--jp-tl-dot);
+}
+.jp-fav-board-search-icon {
+  display: inline-flex;
+}
+.jp-fav-board-search-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.jp-fav-board .jp-fav-board-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: 13px;
+}
+.jp-fav-board .jp-fav-board-search-input:focus {
+  box-shadow: none;
+}
+.jp-fav-board .jp-fav-board-sort.clickable-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  height: 32px;
+  padding: 0 8px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.jp-fav-board-sort-icon {
+  display: inline-flex;
+}
+.jp-fav-board-sort-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.jp-fav-board-counts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 0 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.jp-fav-board-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.jp-fav-board-count > span:first-child {
+  display: inline-flex;
+}
+.jp-fav-board-count svg {
+  width: 13px;
+  height: 13px;
+}
+.jp-fav-board-total {
+  color: var(--text-faint);
+}
+
+.jp-fav-board-grid {
+  --jp-fav-gap: 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: var(--jp-fav-gap);
+  align-items: start;
+  margin-top: 6px;
+}
+/* One-pixel tracks let every card take its own height in reading order. */
+.jp-fav-board-grid.is-masonry {
+  grid-auto-rows: 1px;
+  row-gap: 0;
+}
+.jp-fav-board-grid.is-masonry > * {
+  margin-bottom: var(--jp-fav-gap);
+}
+
+.jp-fav-card {
+  min-width: 0;
+  padding: 14px 16px 12px;
+  border: 1px solid color-mix(in srgb, hsl(var(--jp-fav-hue, 260) 55% 55%) 12%, var(--background-modifier-border));
+  border-radius: 12px;
+  background:
+    linear-gradient(135deg,
+      hsl(var(--jp-fav-hue, 260) 60% 60% / 0.06),
+      hsl(var(--jp-fav-hue, 260) 60% 60% / 0.012)),
+    var(--background-primary);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.035);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.jp-fav-card:hover {
+  border-color: hsl(var(--jp-fav-hue, 260) 55% 55% / 0.4);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+}
+.jp-fav-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+}
+.jp-fav-card-when {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.jp-fav-card-actions {
+  display: flex;
+  flex: none;
+  gap: 0;
+}
+.jp-fav-card .jp-fav-card-action.clickable-icon {
+  width: 26px;
+  height: 26px;
+  padding: 5px;
+  color: var(--text-faint);
+}
+.jp-fav-card .jp-fav-card-action svg {
+  width: 15px;
+  height: 15px;
+}
+.jp-fav-card .jp-fav-card-action.is-active {
+  color: #e11d48;
+}
+.jp-fav-card .jp-fav-card-action.is-active svg {
+  fill: currentColor;
+}
+@media (hover: hover) {
+  .jp-fav-card .jp-fav-card-action:not(.is-active) {
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+  .jp-fav-card:hover .jp-fav-card-action,
+  .jp-fav-card:focus-within .jp-fav-card-action {
+    opacity: 1;
+  }
+}
+.jp-fav-card-body {
+  margin: 6px 0 8px;
+  font-family: var(--jp-fav-serif);
+  font-size: 15.5px;
+  line-height: 1.9;
+  color: var(--text-normal);
+}
+.jp-fav-card-body > :first-child { margin-top: 0; }
+.jp-fav-card-body > :last-child { margin-bottom: 0; }
+.jp-fav-card-body p { margin: 0; }
+.jp-fav-card-body p + p { margin-top: 0.6em; }
+.jp-fav-card-body ul,
+.jp-fav-card-body ol {
+  margin: 4px 0;
+  padding-left: 1.3em;
+}
+.jp-fav-card-body img {
+  display: block;
+  max-width: 100%;
+  border-radius: 8px;
+}
+.jp-fav-card-body a.tag {
+  font-family: var(--font-interface);
+  font-size: 0.8em;
+}
+.jp-fav-card.is-done .jp-fav-card-body {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+.jp-fav-card-foot {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.jp-fav-board .jp-fav-board-more {
+  grid-column: 1 / -1;
+  justify-self: center;
+  margin-top: 4px;
+}
+.jp-fav-board-empty {
+  grid-column: 1 / -1;
+  padding: 32px 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.jp-fav-board-undo {
+  position: sticky;
+  bottom: 16px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  margin: 4px auto 0;
+  padding: 8px 10px 8px 14px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  background: var(--background-primary);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
+  font-size: 13px;
+}
+.jp-fav-board-undo button {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+@container jp-fav-board (max-width: 360px) {
+  .jp-fav-card {
+    padding: 12px 12px 10px;
+  }
+  .jp-fav-card-body {
+    font-size: 14.5px;
+    line-height: 1.8;
+  }
+}
+
+/* Hearts are a bare outline / filled icon: no button box in any state.
+   Obsidian paints a background on `.clickable-icon.is-active`. */
+.jp-entry-actions .jp-fav-icon,
+.jp-entry-actions .jp-fav-icon:hover,
+.jp-entry-actions .jp-fav-icon.is-active,
+.jp-side-random .jp-side-random-action,
+.jp-side-random .jp-side-random-action:hover,
+.jp-side-random .jp-side-random-action.is-active,
+.jp-fav-card .jp-fav-card-action,
+.jp-fav-card .jp-fav-card-action:hover,
+.jp-fav-card .jp-fav-card-action.is-active {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  outline: none;
+}
+.jp-entry-actions .jp-fav-icon:focus-visible,
+.jp-side-random .jp-side-random-action:focus-visible,
+.jp-fav-card .jp-fav-card-action:focus-visible {
+  outline: 2px solid var(--jp-tl-dot);
+  outline-offset: -2px;
+}
+.jp-fav-board .jp-fav-board-refresh.clickable-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 8px;
+  color: var(--text-muted);
+}

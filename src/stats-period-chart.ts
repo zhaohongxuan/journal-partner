@@ -38,8 +38,11 @@ export function renderStatsPeriodChart(
       const plot = cell.createDiv({ cls: 'jp-week-plot' });
       if (count) plot.createSpan({ cls: 'jp-week-count', text: String(count) });
       const bar = plot.createDiv({ cls: 'jp-week-bar' });
-      bar.style.height = count ? `${Math.max(3, 84 * count / peak)}px` : '2px';
-      cell.createSpan({ cls: 'jp-period-weekday', text: weekdayShort(date.day()) });
+      // Leave headroom at the top of each track for the count label.
+      bar.style.height = count ? `${Math.max(4, Math.round(82 * count / peak))}%` : '0';
+      const foot = cell.createSpan({ cls: 'jp-period-weekday' });
+      foot.createSpan({ text: weekdayShort(date.day()) });
+      foot.createSpan({ cls: 'jp-period-date', text: String(date.date()) });
     } else {
       cell.createSpan({ cls: `jp-month-tone tone-${getHeatmapLevel(count)}`, text: String(date.date()) });
     }
