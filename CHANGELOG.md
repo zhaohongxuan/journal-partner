@@ -5,7 +5,7 @@ All notable changes to **Journal Partner** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.32.0] — 2026-12-16
 
 ### Added
 
@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 右栏去掉收藏卡片，只保留近期记录和随机笔记；收藏从左侧导航进入。
 - 桌面端的导航（速记、随机、收藏、统计、搜索）在所有宽度下都竖排在左侧：单列和两列时是图标条，三列时带文字。移动端仍是顶部横排。
-- 宽屏下右栏把今日 TODO 放在最上面，其次是习惯、近期记录、收藏、随机笔记。
+- 宽屏下右栏把今日 TODO 放在最上面，其次是习惯、近期记录、随机笔记。
 - 宽屏 + 「简约卡片」主题下，同一天的条目合并成一张卡片，条目的收藏/分享/编辑等按钮在悬停或聚焦时才显示（已收藏的爱心常显）。
 - 近期记录热力图和收藏卡片的点击从「打开那天的日记」改为在时间线里查看那一天；打开日记仍用日期标题右侧的按钮。
 - 桌面端把侧边栏视图拖到主区后，再点图标不会把它关掉重建，输入中的草稿不再丢失。
