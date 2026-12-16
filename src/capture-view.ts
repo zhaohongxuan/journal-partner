@@ -40,6 +40,15 @@ import {
 import type { EditorView } from '@codemirror/view';
 
 import { CaptureInput, createCaptureInput } from './capture-input';
+import {
+  CaptureDraft,
+  CaptureDraftStore,
+  DraftImage,
+  DraftStorage,
+  isEmptyDraft,
+  isRedundantDraft,
+  pendingDrafts,
+} from './capture-draft';
 import { TodayTodos } from './today-todos';
 import { parseDailyTodos, setDailyTodoCompleted } from './todos';
 import { EditEntryModal } from './edit-entry-modal';
@@ -98,7 +107,6 @@ import {
   renderRailCalendar,
   renderRailTags,
   resolveLayoutTier,
-  showsRail,
   sortRailTags,
   usesVerticalNav,
   type LayoutTier,
@@ -129,6 +137,24 @@ import {
 export const CAPTURE_VIEW_TYPE = 'journal-partner-capture-view';
 /** The same view opened as a main-area tab; see {@link JournalHomeView}. */
 export const HOME_VIEW_TYPE = 'journal-partner-home-view';
+
+/**
+ * `localStorage` as the draft backend, or null when it is unusable (private
+ * mode, blocked storage). Probed once so a broken backend degrades to "no
+ * autosave" instead of throwing on every keystroke.
+ */
+function resolveDraftStorage(): DraftStorage | null {
+  try {
+    const storage = window.localStorage;
+    if (!storage) return null;
+    const probe = 'journal-partner:draft-probe';
+    storage.setItem(probe, '1');
+    storage.removeItem(probe);
+    return storage;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Dead band around the wide-layout breakpoint, in px.
@@ -366,6 +392,16 @@ export class JournalCaptureView extends ItemView {
   // Task toggle tracking - to prevent re-render when we modify the file ourselves
   private taskModifyingFiles: Set<string> = new Set();
 
+  /**
+   * Paths this view wrote itself (capture submit), with the time of the write.
+   * The `modify` echo of such a write is skipped: the view re-reads the note
+   * explicitly right after the write, and a later debounced refresh could read
+   * an editor buffer that hasn't caught up yet and paint the old text back.
+   */
+  private ownWritePaths: Map<string, number> = new Map();
+  /** Pending debounced per-day refreshes, keyed by file path (or date). */
+  private pendingDayRefresh: Map<string, number> = new Map();
+
   /** Timeline entry filter: show all, only tasks, or only memos. */
   private entryFilter: 'all' | 'task' | 'memo' = 'all';
   /** Active tag filter: only entries carrying this tag (no # prefix) are shown. Null = no tag filter. */
@@ -454,7 +490,7 @@ export class JournalCaptureView extends ItemView {
     // stay pinned while the timeline stream scrolls underneath.
     const stickyHeader = this.capturePaneEl.createDiv({ cls: 'jp-capture-sticky' });
     this.composer = this.addChild(new CaptureComposer(this.plugin, stickyHeader, async () => {
-      if (!this.days.some(day => day.date.isSame(moment(), 'day'))) await this.fullRebuild();
+      await this.refreshTodayAfterSubmit();
       const scroller = this.containerEl.children[1] as HTMLElement;
       scroller.scrollTo({ top: 0, behavior: 'smooth' });
     }));
@@ -498,7 +534,7 @@ export class JournalCaptureView extends ItemView {
         if (!(file instanceof TFile)) return;
         if (this.timelineMode === 'daily') {
           const day = this.days.find(d => d.filePath === file.path);
-          if (day) {
+          if (day && !this.isOwnWrite(file.path)) {
             this.scheduleDayRefresh(day);
           }
         }
@@ -618,6 +654,8 @@ export class JournalCaptureView extends ItemView {
       window.clearTimeout(this.rerenderTimer);
       this.rerenderTimer = null;
     }
+    for (const timer of this.pendingDayRefresh.values()) window.clearTimeout(timer);
+    this.pendingDayRefresh.clear();
     if (this.statsRefreshTimer !== null) {
       window.clearTimeout(this.statsRefreshTimer);
       this.statsRefreshTimer = null;
@@ -868,17 +906,14 @@ export class JournalCaptureView extends ItemView {
   }
 
   /**
-   * Put the navigation where the layout and the setting say it belongs: in
-   * the left rail when the user asked for a vertical one and the view is wide
-   * enough to have a rail, on top of the columns otherwise. The rail itself
-   * stays for the calendar and the tag list once it is a real column, whatever
-   * direction the navigation takes.
+   * Put the navigation where the layout says it belongs: stacked in the left
+   * rail once the view is wide enough to have one, on top of the single column
+   * otherwise. The rail exists exactly when it carries the navigation; in the
+   * full tier it also holds the calendar and the tag list.
    */
   private syncNavigation(root: HTMLElement, tier: LayoutTier): void {
     if (!this.railEl) return;
-    const orientation = this.plugin.settings.navOrientation;
-    const vertical = usesVerticalNav(tier, orientation);
-    const rail = showsRail(tier, orientation);
+    const vertical = usesVerticalNav(tier);
 
     if (vertical) {
       if (this.tabBarEl.parentElement !== this.railEl) this.railEl.prepend(this.tabBarEl);
@@ -886,9 +921,9 @@ export class JournalCaptureView extends ItemView {
       root.insertBefore(this.tabBarEl, root.firstChild);
     }
 
-    if (rail) this.railEl.show();
+    if (vertical) this.railEl.show();
     else this.railEl.hide();
-    root.toggleClass('jp-has-rail', rail);
+    root.toggleClass('jp-has-rail', vertical);
     root.toggleClass('jp-nav-vertical', vertical);
     root.toggleClass('jp-nav-horizontal', !vertical);
   }
@@ -2522,9 +2557,60 @@ export class JournalCaptureView extends ItemView {
   private scheduleDayRefresh(day: DaySection) {
     // Light debounce per modify burst — Obsidian fires modify multiple times
     // for a single edit. 80ms is enough to coalesce.
-    window.setTimeout(() => {
+    const key = this.dayRefreshKey(day);
+    const pending = this.pendingDayRefresh.get(key);
+    if (pending !== undefined) window.clearTimeout(pending);
+    const timer = window.setTimeout(() => {
+      this.pendingDayRefresh.delete(key);
       void this.refreshDay(day);
     }, 80);
+    this.pendingDayRefresh.set(key, timer);
+  }
+
+  private dayRefreshKey(day: DaySection): string {
+    return day.filePath ?? day.date.format('YYYY-MM-DD');
+  }
+
+  /** Drop a scheduled refresh for `day` (its content is re-read right now). */
+  private cancelDayRefresh(day: DaySection): void {
+    const key = this.dayRefreshKey(day);
+    const pending = this.pendingDayRefresh.get(key);
+    if (pending === undefined) return;
+    window.clearTimeout(pending);
+    this.pendingDayRefresh.delete(key);
+  }
+
+  /** Remember that this view just wrote `path` itself. */
+  private markOwnWrite(path: string): void {
+    this.ownWritePaths.set(path, Date.now());
+  }
+
+  /** True while the `modify` echo of our own write to `path` may still arrive. */
+  private isOwnWrite(path: string): boolean {
+    const at = this.ownWritePaths.get(path);
+    if (at === undefined) return false;
+    if (Date.now() - at < 2000) return true;
+    this.ownWritePaths.delete(path);
+    return false;
+  }
+
+  /**
+   * Re-read today's note right after the composer wrote an entry.
+   *
+   * Relying on the vault `modify` event alone left the timeline stale: the day
+   * may not be loaded yet, and when today's note is open in an editor the
+   * debounced refresh can read a buffer that hasn't caught up with the write.
+   * Reading the file we just wrote makes the new entry show up immediately.
+   */
+  private async refreshTodayAfterSubmit(): Promise<void> {
+    const today = this.days.find(day => day.date.isSame(moment(), 'day'));
+    if (!today) {
+      await this.fullRebuild();
+      return;
+    }
+    if (today.filePath) this.markOwnWrite(today.filePath);
+    this.cancelDayRefresh(today);
+    await this.refreshDay(today, { fromDisk: true });
   }
 
   // ── Full rebuild ────────────────────────────────────────────────────────
@@ -2695,7 +2781,7 @@ export class JournalCaptureView extends ItemView {
   }
 
   /** Refresh just one day's section in place (used on vault.modify). */
-  private async refreshDay(day: DaySection): Promise<void> {
+  private async refreshDay(day: DaySection, opts: { fromDisk?: boolean } = {}): Promise<void> {
     // Skip re-render if this file is being modified by our task toggle
     if (day.filePath && this.taskModifyingFiles.has(day.filePath)) {
       return;
@@ -2706,7 +2792,11 @@ export class JournalCaptureView extends ItemView {
     try {
       file = getDailyNote(day.date, getAllDailyNotes());
       if (file) {
-        const content = this.findTimelineEditor(file)?.getValue() ?? await this.app.vault.cachedRead(file);
+        // `fromDisk` is for a note this view just wrote: the file already holds
+        // the new text, while an open editor may still show the old buffer.
+        const content = opts.fromDisk
+          ? await this.app.vault.read(file)
+          : this.findTimelineEditor(file)?.getValue() ?? await this.app.vault.cachedRead(file);
         const section = findSection(
           content,
           this.plugin.settings.targetHeading,
@@ -4175,6 +4265,16 @@ class CaptureComposer extends Component {
   /** Dedupe keys for images already in the pending strip: `r:<url>` remote, `l:<path>` local. */
   private knownImageUrls = new Set<string>();
 
+  // ── Draft autosave ──────────────────────────────────────────────────────
+  /** Crash-safe autosave of the entry being composed; null when unavailable. */
+  private draftStore: CaptureDraftStore | null = null;
+  private draftTimer: number | null = null;
+  /** Drafts left over from an earlier session, newest first. */
+  private draftPending: CaptureDraft[] = [];
+  private draftBannerEl!: HTMLElement;
+  /** "Autosaved HH:MM" reassurance under the input. */
+  private draftStatusEl!: HTMLElement;
+
   // Random-quote ("金句") state
   private quoteBtn!: HTMLButtonElement;
   /** True while a pick is in flight — blocks double clicks. */
@@ -4226,6 +4326,7 @@ class CaptureComposer extends Component {
 
   onload(): void {
     this.buildInputCard(this.root);
+    this.initDrafts();
     // The panel overlaps the editor, so it closes on any click outside itself
     // (and outside its "+" toggle) — not just outside the whole card.
     this.registerDomEvent(this.root.ownerDocument, 'click', evt => {
@@ -4237,6 +4338,9 @@ class CaptureComposer extends Component {
   }
 
   onunload(): void {
+    // Closing the view must not lose the last few keystrokes — the debounce
+    // may still be pending.
+    this.flushDraft();
     this.disposed = true;
     for (const image of this.pendingImages) {
       if (image.previewUrl) URL.revokeObjectURL(image.previewUrl);
@@ -4248,6 +4352,11 @@ class CaptureComposer extends Component {
 
   private buildInputCard(root: HTMLElement) {
     this.inputCardEl = root.createDiv({ cls: 'jp-capture-card' });
+
+    // Recoverable draft from an earlier session — above the input, so it is
+    // the first thing seen and can never be mistaken for typed text.
+    this.draftBannerEl = this.inputCardEl.createDiv({ cls: 'jp-draft-banner' });
+    this.draftBannerEl.hide();
 
     const inputWrapper = this.inputCardEl.createDiv({ cls: 'jp-capture-input-wrapper' });
     // Chips row + picker share one positioning context, so the picker drops
@@ -4285,10 +4394,26 @@ class CaptureComposer extends Component {
       this.input.focus();
     });
 
+    // Images rendered inside the input (Live Preview embeds, or a link the
+    // extractor left in place) preview on click, like the timeline's. Capture
+    // phase on the input itself so CodeMirror never sees the click and moves
+    // the caret into the embed instead.
+    this.registerDomEvent(this.input.el, 'click', (evt: MouseEvent) => {
+      const image = findImageTarget(evt.target);
+      if (!image) return;
+      evt.preventDefault();
+      evt.stopPropagation();
+      openImageLightbox(this.app, image, '');
+    }, { capture: true });
+
     // Pending-image strip — below the input, shows thumbnails of images
     // attached to the entry (links stay out of the text).
     this.pendingImagesRowEl = inputWrapper.createDiv({ cls: 'jp-pending-images' });
     this.refreshPendingImages();
+
+    // Autosave reassurance — only visible while there is something to lose.
+    this.draftStatusEl = inputWrapper.createDiv({ cls: 'jp-draft-status' });
+    this.draftStatusEl.hide();
 
     // Our own suggestion popup — only used by the textarea fallback (the
     // embedded editor uses Obsidian's suggesters + MentionSuggest). Capture
@@ -5010,6 +5135,7 @@ class CaptureComposer extends Component {
     this.isTaskMode = enabled;
     this.taskBtn.toggleClass('is-active', enabled);
     setIcon(this.taskBtn, enabled ? 'square-check' : 'list');
+    this.scheduleDraftSave();
   }
 
   // ── Random quote ("金句") ────────────────────────────────────────────────
@@ -5230,7 +5356,25 @@ class CaptureComposer extends Component {
         const file = this.app.vault.getAbstractFileByPath(img.vaultPath);
         if (file instanceof TFile) src = this.app.vault.getResourcePath(file);
       }
-      thumb.createEl('img', { cls: 'jp-pending-image-thumb', attr: { src, alt: '' } });
+      const thumbImg = thumb.createEl('img', {
+        cls: 'jp-pending-image-thumb jp-zoomable-image',
+        attr: {
+          src,
+          alt: '',
+          title: t('image.preview'),
+          // The lightbox resolves the vault file behind an image from the
+          // embed wrapper or `data-src`; a strip thumbnail has no wrapper.
+          ...(img.vaultPath ? { 'data-src': img.vaultPath } : {}),
+        },
+      });
+      // A thumbnail is there to be looked at — clicking it opens the same
+      // lightbox the timeline uses (the strip's only other action is "remove",
+      // and that button is a sibling, so it is unaffected).
+      thumbImg.addEventListener('click', (evt) => {
+        evt.preventDefault();
+        evt.stopPropagation();
+        openImageLightbox(this.app, thumbImg, '');
+      });
 
       const remove = thumb.createEl('button', {
         cls: 'jp-pending-image-remove',
@@ -5249,6 +5393,7 @@ class CaptureComposer extends Component {
         this.knownImageUrls.delete(key);
         this.refreshPendingImages();
         this.refreshSubmitState();
+        this.scheduleDraftSave();
         // Images newly saved to the vault this session are removed from the
         // vault too (into Obsidian's trash) — removing the thumbnail should
         // not leave an orphan file behind.
@@ -5289,6 +5434,7 @@ class CaptureComposer extends Component {
     });
     this.refreshPendingImages();
     this.refreshSubmitState();
+    this.scheduleDraftSave();
     return true;
   }
 
@@ -5575,6 +5721,211 @@ class CaptureComposer extends Component {
     this.submitBtn.disabled = this.submitting || !hasContent;
   }
 
+  // ── Draft autosave ──────────────────────────────────────────────────────
+  //
+  // The entry only reaches the daily note on submit, so everything typed
+  // before that lives in `localStorage` — synchronously, a few hundred ms
+  // after each edit — and comes back as a recoverable draft on the next mount.
+
+  private initDrafts(): void {
+    this.draftStore = new CaptureDraftStore(resolveDraftStorage());
+    // Anything autosaved by a previous session becomes a draft on offer: the
+    // input starts empty, so nothing the user typed is at risk.
+    const defaults = this.plugin.settings.defaultTags ?? [];
+    const stored = pendingDrafts(this.draftStore.promote());
+    this.draftPending = stored.filter(draft => !isRedundantDraft(draft, defaults));
+    // What is not worth offering must not come back on the next open either.
+    for (const draft of stored.filter(d => isRedundantDraft(d, defaults))) {
+      this.draftStore.resolve(draft);
+    }
+    this.refreshDraftBanner();
+    // The debounce can still be pending when the window closes — flush then,
+    // while `localStorage` is still writable.
+    const win = this.root.ownerDocument.defaultView ?? window;
+    this.registerDomEvent(win, 'beforeunload', () => this.flushDraft());
+  }
+
+  /** Debounced autosave — typing stays cheap, the write is never far behind. */
+  private scheduleDraftSave(): void {
+    if (!this.draftStore?.available || this.disposed) return;
+    if (this.draftTimer !== null) window.clearTimeout(this.draftTimer);
+    this.draftTimer = window.setTimeout(() => {
+      this.draftTimer = null;
+      this.writeDraft();
+    }, 300);
+  }
+
+  /**
+   * Save a pending autosave right now (view closing, window unloading).
+   *
+   * Only when this composer actually has unflushed changes: the sidebar and the
+   * main-area tab share one draft slot, and an idle composer writing its empty
+   * state on close would wipe what the other one is still writing — or store a
+   * blank draft just because the default tags were selected.
+   */
+  private flushDraft(): void {
+    if (this.draftTimer === null) return;
+    window.clearTimeout(this.draftTimer);
+    this.draftTimer = null;
+    this.writeDraft();
+  }
+
+  /** Write the composer state to storage right now (synchronous). */
+  private writeDraft(): void {
+    if (!this.draftStore?.available) return;
+    let draft: CaptureDraft | null = null;
+    try {
+      draft = this.snapshotDraft();
+    } catch (err) {
+      // The input may already be torn down while the view closes.
+      console.error('[Journal Partner] draft snapshot failed', err);
+      return;
+    }
+    this.draftStore.setCurrent(draft);
+    if (draft) {
+      this.draftStatusEl?.setText(t('draft.saved', { time: moment(draft.savedAt).format('HH:mm') }));
+      this.draftStatusEl?.show();
+    } else {
+      this.draftStatusEl?.hide();
+    }
+  }
+
+  /** What is being composed, or null when there is nothing worth keeping. */
+  private snapshotDraft(): CaptureDraft | null {
+    const images: DraftImage[] = [];
+    let droppedImages = 0;
+    for (const img of this.pendingImages) {
+      // A picked file that was never written to the vault has no path to
+      // rebuild a thumbnail from — count it instead of saving a broken entry.
+      if (img.markdown.length === 0 || (img.isRemote ? img.url.length === 0 : !img.vaultPath)) {
+        droppedImages++;
+        continue;
+      }
+      images.push({
+        markdown: img.markdown,
+        url: img.url,
+        isRemote: img.isRemote,
+        ...(img.vaultPath ? { vaultPath: img.vaultPath } : {}),
+      });
+    }
+    const draft: CaptureDraft = {
+      text: this.input.getValue(),
+      tags: [...this.selectedTags],
+      taskMode: this.isTaskMode,
+      images,
+      droppedImages,
+      savedAt: Date.now(),
+    };
+    if (isEmptyDraft(draft)) return null;
+    // The tags the settings re-apply on their own are not content: a cleared
+    // input with the default tags back would otherwise be saved after every
+    // submit and offered again as an empty draft.
+    if (isRedundantDraft(draft, this.plugin.settings.defaultTags ?? [])) return null;
+    return draft;
+  }
+
+  /** Offer the newest unresolved draft above the input, if there is one. */
+  private refreshDraftBanner(): void {
+    if (!this.draftBannerEl) return;
+    this.draftBannerEl.empty();
+    const draft = this.draftPending[0];
+    if (!draft) {
+      this.draftBannerEl.hide();
+      return;
+    }
+    this.draftBannerEl.show();
+
+    const icon = this.draftBannerEl.createSpan({ cls: 'jp-draft-banner-icon' });
+    setIcon(icon, 'history');
+    const body = this.draftBannerEl.createDiv({ cls: 'jp-draft-banner-body' });
+    // Say what the draft actually holds — "0 chars" for an image-only or
+    // tag-only draft reads like a bug.
+    const chars = draft.text.trim().length;
+    const images = draft.images.length + draft.droppedImages;
+    const time = moment(draft.savedAt).format('MM-DD HH:mm');
+    body.createDiv({
+      cls: 'jp-draft-banner-text',
+      text: chars > 0
+        ? t('draft.banner', { n: chars, time })
+        : images > 0
+          ? t('draft.bannerImages', { n: images, time })
+          : t('draft.bannerTags', { time }),
+    });
+    if (draft.droppedImages > 0) {
+      body.createDiv({
+        cls: 'jp-draft-banner-note',
+        text: t('draft.imagesSkipped', { n: draft.droppedImages }),
+      });
+    }
+
+    const actions = this.draftBannerEl.createDiv({ cls: 'jp-draft-banner-actions' });
+    const restore = actions.createEl('button', {
+      cls: 'jp-draft-banner-btn jp-draft-banner-restore',
+      text: t('draft.restore'),
+    });
+    restore.addEventListener('click', () => this.restoreDraft(draft));
+    const discard = actions.createEl('button', {
+      cls: 'jp-draft-banner-btn jp-draft-banner-discard',
+      text: t('draft.discard'),
+    });
+    discard.addEventListener('click', () => this.settleDraft(draft, 'draft.discarded'));
+  }
+
+  /** Pull a draft back into the composer (text, tags, task mode, images). */
+  private restoreDraft(draft: CaptureDraft): void {
+    const current = this.input.getValue();
+    // Never destroy what was typed after opening: append instead of replacing.
+    const text = current.trim().length > 0
+      ? `${current.replace(/\s+$/, '')}\n${draft.text}`
+      : draft.text;
+    this.input.setValue(text);
+
+    for (const tag of draft.tags) {
+      if (!this.selectedTags.includes(tag)) this.selectedTags.push(tag);
+    }
+    this.refreshTagChips();
+    if (draft.taskMode) this.setTaskMode(true);
+
+    for (const img of draft.images) {
+      const key = img.isRemote ? `r:${img.url}` : `l:${img.vaultPath ?? img.url}`;
+      if (this.knownImageUrls.has(key)) continue;
+      this.knownImageUrls.add(key);
+      // `deleteOnRemove` stays off: a restored image predates this session, so
+      // removing its thumbnail must not trash the vault file.
+      this.pendingImages.push({
+        markdown: img.markdown,
+        url: img.url,
+        isRemote: img.isRemote,
+        vaultPath: img.vaultPath,
+      });
+    }
+    this.refreshPendingImages();
+    this.refreshSubmitState();
+
+    this.settleDraft(draft, 'draft.restored');
+    this.input.focus();
+  }
+
+  /** Mark a draft as handled (restored or discarded) and re-render the offer. */
+  private settleDraft(draft: CaptureDraft, noticeKey: string): void {
+    this.draftPending = this.draftPending.filter(
+      d => !(d.savedAt === draft.savedAt && d.text === draft.text),
+    );
+    this.draftStore?.resolve(draft);
+    this.refreshDraftBanner();
+    new Notice(t(noticeKey));
+  }
+
+  /** Drop the autosave after the entry reached the daily note. */
+  private clearDraft(): void {
+    if (this.draftTimer !== null) {
+      window.clearTimeout(this.draftTimer);
+      this.draftTimer = null;
+    }
+    this.draftStore?.setCurrent(null);
+    this.draftStatusEl?.hide();
+  }
+
   // ── Quick-tag picker ────────────────────────────────────────────────────
 
   /**
@@ -5705,6 +6056,7 @@ class CaptureComposer extends Component {
     }
     this.refreshTagChips();
     this.refreshTagPickerKeepingDraft();
+    this.scheduleDraftSave();
   }
 
   /**
@@ -5852,6 +6204,7 @@ class CaptureComposer extends Component {
       this.hideAutocompletePopup();
     }
     this.refreshSubmitState();
+    this.scheduleDraftSave();
   }
 
   // ── Submit / write path ─────────────────────────────────────────────────
@@ -5922,6 +6275,8 @@ class CaptureComposer extends Component {
       this.pendingImages = [];
       this.knownImageUrls.clear();
       this.refreshPendingImages();
+      // The text is in the daily note now — the autosave has nothing to protect.
+      this.clearDraft();
 
       await this.onSubmitted();
     } catch (err) {
