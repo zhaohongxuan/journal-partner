@@ -666,6 +666,7 @@ export default class JournalPartnerPlugin extends Plugin {
     this.settings.timestampFormatHistory = getTimestampFormats(this.settings);
     if (typeof this.settings.openOnStartup !== 'boolean') this.settings.openOnStartup = false;
     if (this.settings.desktopOpenTarget !== 'home') this.settings.desktopOpenTarget = 'sidebar';
+    if (this.settings.navOrientation !== 'vertical') this.settings.navOrientation = 'horizontal';
     // Preserve STT for existing configured users; new installs start disabled.
     if (loaded?.sttEnabled === undefined) {
       this.settings.sttEnabled = Boolean(
@@ -2009,6 +2010,19 @@ class JournalPartnerSettingTab extends PluginSettingTab {
         .setValue(this.plugin.settings.desktopOpenTarget)
         .onChange(async (value: string) => {
           this.plugin.settings.desktopOpenTarget = value === 'home' ? 'home' : 'sidebar';
+          await this.plugin.saveSettings();
+        }));
+
+    // ── Desktop: how the navigation is arranged ───────────────────────────
+    new Setting(containerEl)
+      .setName(t('settings.navOrientation'))
+      .setDesc(t('settings.navOrientationDesc'))
+      .addDropdown(dropdown => dropdown
+        .addOption('horizontal', t('settings.navOrientationHorizontal'))
+        .addOption('vertical', t('settings.navOrientationVertical'))
+        .setValue(this.plugin.settings.navOrientation)
+        .onChange(async (value: string) => {
+          this.plugin.settings.navOrientation = value === 'vertical' ? 'vertical' : 'horizontal';
           await this.plugin.saveSettings();
         }));
 

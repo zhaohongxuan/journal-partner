@@ -18,7 +18,7 @@ const { outputFiles } = await build({
 });
 const {
   FULL_LAYOUT_MIN_WIDTH, RAIL_TAG_PREVIEW_COUNT,
-  renderRailCalendar, renderRailTags, resolveLayoutTier, sortRailTags,
+  renderRailCalendar, renderRailTags, resolveLayoutTier, showsRail, sortRailTags, usesVerticalNav,
 } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`);
 
 class Element {
@@ -71,6 +71,27 @@ test('a tier is held through the dead band below its breakpoint', () => {
   // The band only holds a tier; it never promotes into one.
   assert.equal(tier(760, 'compact'), 'compact');
   assert.equal(tier(1080, 'wide'), 'wide');
+});
+
+test('navigation is vertical only when asked for, and only once there is a rail', () => {
+  // The default direction keeps the bar on top in every tier.
+  for (const tier of ['compact', 'wide', 'full']) {
+    assert.equal(usesVerticalNav(tier, 'horizontal'), false);
+  }
+  // A vertical navigation needs a rail, which the single-column layout lacks.
+  assert.equal(usesVerticalNav('compact', 'vertical'), false);
+  assert.equal(usesVerticalNav('wide', 'vertical'), true);
+  assert.equal(usesVerticalNav('full', 'vertical'), true);
+});
+
+test('the rail shows for a vertical navigation, and for the full tier either way', () => {
+  assert.equal(showsRail('compact', 'horizontal'), false);
+  assert.equal(showsRail('compact', 'vertical'), false);
+  assert.equal(showsRail('wide', 'horizontal'), false);
+  assert.equal(showsRail('wide', 'vertical'), true);
+  // Calendar and tags keep their column even with the navigation on top.
+  assert.equal(showsRail('full', 'horizontal'), true);
+  assert.equal(showsRail('full', 'vertical'), true);
 });
 
 function calendar(overrides = {}) {

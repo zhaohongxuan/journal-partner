@@ -79,6 +79,13 @@ export interface JournalPartnerSettings {
   wideLayoutEnabled: boolean;
   /** Desktop: what the ribbon icon and startup open — the sidebar view or the main-area tab. */
   desktopOpenTarget: 'sidebar' | 'home';
+  /**
+   * Desktop: how the navigation (capture / random / favorites / stats / search)
+   * is arranged. `vertical` stacks it in the left rail, which only exists in
+   * the multi-column tiers — the single-column layout always keeps the
+   * horizontal bar on top.
+   */
+  navOrientation: 'horizontal' | 'vertical';
   /** Last selected share-card template and optional global signature. */
   shareCardTemplate: 'paper' | 'calendar' | 'night';
   shareCardAuthor: string;
@@ -155,6 +162,7 @@ export const DEFAULT_SETTINGS: JournalPartnerSettings = {
   autoFocusInput: true,
   wideLayoutEnabled: true,
   desktopOpenTarget: 'sidebar',
+  navOrientation: 'horizontal',
   shareCardTemplate: 'paper',
   shareCardAuthor: '',
   favorites: [],

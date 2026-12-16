@@ -3040,33 +3040,20 @@ body.is-mobile .jp-tab-bar {
 }
 
 /* ── Desktop workspace: navigation · writing · actionable cards ──────────
-   compact (narrower):   icon rail | writing
-   wide (view ≥ 800px):  icon rail | writing | cards
+   compact (narrower):   writing only, navigation as a bar on top
+   wide (view ≥ 800px):  rail | writing | cards
    full (view ≥ 1120px): rail expands with a calendar and the tag list, and the
                          three columns are capped and centred as one block.
-   Mobile has no rail (`jp-has-rail` is desktop only) and keeps the tab bar. */
+   The rail only exists in the multi-column tiers. It carries the navigation
+   when the direction setting is vertical (icon strip in `wide`, labelled list
+   in `full`); with the default horizontal direction the navigation stays a bar
+   on top and the rail is limited to the calendar and tags in `full`.
+   Mobile never gets a rail and keeps the horizontal bar. */
 .jp-tab-btn.jp-desktop-search {
   display: none;
 }
 .jp-rail {
   display: none;
-}
-
-/* One column: the rail is a slim strip so a 300px sidebar keeps its width. */
-.jp-capture-root.jp-has-rail {
-  --jp-rail-width: 32px;
-  display: grid;
-  grid-template-columns: var(--jp-rail-width) minmax(0, 1fr);
-  grid-template-rows: minmax(min-content, 1fr);
-  align-items: start;
-  column-gap: 8px;
-}
-.jp-capture-root.jp-has-rail > .jp-pane-capture,
-.jp-capture-root.jp-has-rail > .jp-pane-stats {
-  min-width: 0;
-  grid-column: 2;
-  grid-row: 1;
-  padding-top: 0;
 }
 
 .jp-capture-root.jp-layout-wide {
@@ -3118,6 +3105,34 @@ body.is-mobile .jp-tab-bar {
   grid-column: 3;
   gap: 12px;
   animation: jp-side-in 0.16s ease-out;
+}
+/* Horizontal navigation (`jp-nav-horizontal`): its own row above the columns.
+   The rail keeps the calendar and tag list in the full tier — it just no
+   longer carries the navigation. */
+.jp-capture-root.jp-nav-horizontal.jp-layout-wide {
+  grid-template-rows: auto minmax(min-content, 1fr);
+}
+.jp-capture-root.jp-nav-horizontal > .jp-tab-bar {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  min-width: 0;
+}
+.jp-capture-root.jp-nav-horizontal > .jp-pane-capture,
+.jp-capture-root.jp-nav-horizontal > .jp-pane-stats,
+.jp-capture-root.jp-nav-horizontal > .jp-rail,
+.jp-capture-root.jp-nav-horizontal > .jp-side-panel {
+  grid-row: 2;
+}
+/* No rail (wide tier, horizontal navigation): don't reserve its column. */
+.jp-capture-root.jp-layout-wide:not(.jp-has-rail) {
+  grid-template-columns: minmax(0, 1fr) var(--jp-side-width);
+}
+.jp-capture-root.jp-layout-wide:not(.jp-has-rail) > .jp-pane-capture,
+.jp-capture-root.jp-layout-wide:not(.jp-has-rail) > .jp-pane-stats {
+  grid-column: 1;
+}
+.jp-capture-root.jp-layout-wide:not(.jp-has-rail) > .jp-side-panel {
+  grid-column: 2;
 }
 .jp-side-snapshots,
 .jp-layout-wide .jp-planning-widgets {
