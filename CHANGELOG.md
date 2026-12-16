@@ -5,6 +5,16 @@ All notable changes to **Journal Partner** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.0] — 2026-12-16
+
+### Added
+
+- 新增设置「桌面端导航方向」：横向（默认）/ 纵向。纵向只在宽屏（视图宽度 ≥ 800px）把导航竖排在左栏，单列模式始终是顶部横向。横向时导航单独占顶部一行，宽度 ≥ 1120px 时左栏仍显示月历和标签列表。
+
+### Changed
+
+- 桌面端导航默认从「所有宽度都竖排在左栏」改为「默认顶部横向」，侧边栏等单列模式不再被 32px 的图标条占用宽度；宽屏且没有左栏时不再空出左栏列。
+
 ## [2.32.0] — 2026-12-16
 
 ### Added
