@@ -131,6 +131,61 @@ obsidian://journal-partner?text=<URL编码内容>&audio=<vault相对路径>
 
 ---
 
+## 🖥️ 命令行版（jp）
+
+不想为了记一句话而打开 Obsidian？CLI 版直接把条目写进同一份 Daily Note，插件下次打开就能看到。它复用插件的核心解析逻辑，因此时间戳、任务、标签格式完全一致。
+
+```bash
+# 构建并把 j 放进 PATH
+npm run build:cli
+ln -s "$(pwd)/dist/cli.mjs" /usr/local/bin/j    # npm 安装时会自动提供 j / jp 两个命令
+
+# 首次配置（生成 ~/.config/journal-partner/config.json，填入 vault 绝对路径）
+j init
+# 也可以用环境变量临时指定
+export JP_VAULT="/path/to/your/vault"
+```
+
+**日常用法**
+
+```bash
+j "刚想到的点子"                          # 当前时间，追加到今天的 ## Journal
+j -x "完成周报"                           # 任务条目 - HH:MM [ ] ...
+j -t 09:20 -g '#log/code' "重构了解析器"   # 指定时间 + 标签
+j -d 2026-12-19 "补记昨天的"
+j -i                                      # 交互表单：多行正文 / 任务切换 / 历史标签多选
+j -i --via obsidian                       # 填好后交给 Obsidian 写入，零文件冲突
+j                                         # 无参数 → $EDITOR 写多行；管道输入同样可用
+echo "从别处来的想法" | j
+j today                                   # 回看今天
+j list -n 7 --json                        # 最近 7 天，机器可读
+j -g "$(j tags | fzf)" "新条目"             # 从历史标签里挑一个
+j doctor                                  # 检查 vault / 配置 / 日记路径解析是否正确
+j completion zsh | source /dev/stdin      # bash / zsh / fish 补全
+```
+
+**在终端里更快一点**
+
+```bash
+# ~/.tmux.conf —— 按 M-j 弹出浮窗，输入即写，完全不离开当前编辑器
+bind-key -n M-j popup -E -w 80% -h 60% 'read -r -p "journal> " line; [ -n "$line" ] && j "$line"'
+```
+
+**安全**
+
+- 写入采用临时文件 + 原子替换；若文件在读取后被 Obsidian 改动，会拒绝写入而不是覆盖
+- `--dry-run` 可预览但不落盘；`-q` / `--json` 方便脚本集成
+- 时间戳格式、目标标题等来自插件的 `data.json`，CLI 配置只覆盖必要项；改一处两边同步
+- `--via obsidian` 通过 `obsidian://journal-partner?...` 交给运行中的 Obsidian 写入，适合 vault 正在被编辑或 iCloud 同步时；协议只支持今天，任务写成 `- HH:MM [ ] ...`
+
+**交互表单（`j -i`）**
+
+窗口式界面（基于 [Blessed](https://github.com/chjj/blessed) 组件库，非手写转义序列）：上方标题栏、左侧正文窗格、右侧标签窗格、下方状态栏（模式 / 文件路径 / 行列 / 标签数）与按键提示。焦点窗格的边框会高亮。
+
+`Ctrl+S` 保存 · `Ctrl+T` 切换任务 · `Tab` 在正文/标签窗格间切换 · `←↑↓→` 移动光标或标签 · `Enter` 换行 · `Backspace`/`Delete` 删除 · `Space` 选中标签 · `Esc` 取消。标签候选取自全库历史标签（按频率排序）。
+
+---
+
 ## 安装
 
 ### 通过 BRAT 安装（推荐）

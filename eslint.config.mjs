@@ -16,4 +16,13 @@ export default defineConfig([
       parserOptions: { project: "./tsconfig.json" },
     },
   },
+  {
+    // The terminal client is a Node program, not an Obsidian plugin bundle.
+    files: ["src/cli/**/*.ts"],
+    rules: {
+      "no-undef": "off",
+      "obsidianmd/no-nodejs-modules": "off",
+      "obsidianmd/hardcoded-config-path": "off",
+    },
+  },
 ]);
