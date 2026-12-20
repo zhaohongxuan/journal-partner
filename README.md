@@ -136,9 +136,9 @@ obsidian://journal-partner?text=<URL编码内容>&audio=<vault相对路径>
 不想为了记一句话而打开 Obsidian？CLI 版直接把条目写进同一份 Daily Note，插件下次打开就能看到。它复用插件的核心解析逻辑，因此时间戳、任务、标签格式完全一致。
 
 ```bash
-# 构建并把 j 放进 PATH
-npm run build:cli
-ln -s "$(pwd)/dist/cli.mjs" /usr/local/bin/j    # npm 安装时会自动提供 j / jp 两个命令
+# 构建（输出单文件 dist/cli.mjs，需要 Node 22+）并把 j 放进 PATH
+npm install && npm run build:cli
+ln -s "$(pwd)/dist/cli.mjs" /usr/local/bin/j
 
 # 首次配置（生成 ~/.config/journal-partner/config.json，填入 vault 绝对路径）
 j init
@@ -149,13 +149,14 @@ export JP_VAULT="/path/to/your/vault"
 **日常用法**
 
 ```bash
+j                                         # 打开 TUI：浏览当天时间线、写记录、完成 / 编辑 / 删除
+j -i                                      # 快速记录：直接进入输入，保存一条后自动退出
 j "刚想到的点子"                          # 当前时间，追加到今天的 ## Journal
 j -x "完成周报"                           # 任务条目 - HH:MM [ ] ...
 j -t 09:20 -g '#log/code' "重构了解析器"   # 指定时间 + 标签
 j -d 2026-12-19 "补记昨天的"
-j -i                                      # 交互表单：多行正文 / 任务切换 / 历史标签多选
-j -i --via obsidian                       # 填好后交给 Obsidian 写入，零文件冲突
-j                                         # 无参数 → $EDITOR 写多行；管道输入同样可用
+j -i --via obsidian                       # 写好后交给 Obsidian 写入，零文件冲突
+j -e                                      # 用 $EDITOR 写一条多行记录
 echo "从别处来的想法" | j
 j today                                   # 回看今天
 j list -n 7 --json                        # 最近 7 天，机器可读
@@ -167,22 +168,33 @@ j completion zsh | source /dev/stdin      # bash / zsh / fish 补全
 **在终端里更快一点**
 
 ```bash
-# ~/.tmux.conf —— 按 M-j 弹出浮窗，输入即写，完全不离开当前编辑器
-bind-key -n M-j popup -E -w 80% -h 60% 'read -r -p "journal> " line; [ -n "$line" ] && j "$line"'
+# ~/.tmux.conf —— 按 M-j 弹出快速记录浮窗，写完一条自动关闭
+bind-key -n M-j popup -E -w 80% -h 60% 'j -i'
 ```
 
 **安全**
 
 - 写入采用临时文件 + 原子替换；若文件在读取后被 Obsidian 改动，会拒绝写入而不是覆盖
+- TUI 修改条目前会重读文件，确认该条没有在别处被改过，否则拒绝并刷新；外部改动会在约 1 秒内自动刷新到界面
 - `--dry-run` 可预览但不落盘；`-q` / `--json` 方便脚本集成
 - 时间戳格式、目标标题等来自插件的 `data.json`，CLI 配置只覆盖必要项；改一处两边同步
 - `--via obsidian` 通过 `obsidian://journal-partner?...` 交给运行中的 Obsidian 写入，适合 vault 正在被编辑或 iCloud 同步时；协议只支持今天，任务写成 `- HH:MM [ ] ...`
 
-**交互表单（`j -i`）**
+**TUI（`j` / `j -i`）**
 
-窗口式界面（基于 [Blessed](https://github.com/chjj/blessed) 组件库，非手写转义序列）：上方标题栏、左侧正文窗格、右侧标签窗格、下方状态栏（模式 / 文件路径 / 行列 / 标签数）与按键提示。焦点窗格的边框会高亮。
+基于 [Ink](https://github.com/vadimdemedes/ink)，neovim 式的分模式界面：上方是当天时间线，下方是输入框、标签补全行、状态栏（模式 / 日记路径 / 条数 / 待办进度 / 时间）和按键提示。按 `?` 查看全部按键。
 
-`Ctrl+S` 保存 · `Ctrl+T` 切换任务 · `Tab` 在正文/标签窗格间切换 · `←↑↓→` 移动光标或标签 · `Enter` 换行 · `Backspace`/`Delete` 删除 · `Space` 选中标签 · `Esc` 取消。标签候选取自全库历史标签（按频率排序）。
+| 浏览（NORMAL） | | 写作（INSERT） | |
+|---|---|---|---|
+| `j` `k` `↑` `↓` | 上下移动 | `i` / `t` | 写备忘 / 写待办 |
+| `g` `G` | 到顶 / 到底 | `Enter` | 保存（留在输入框，可继续写） |
+| `h` `l` `←` `→` | 前一天 / 后一天 | 输入 `#` · `Tab` `↑` `↓` | 补全历史标签（按频率排序） |
+| `.` | 回到今天 | `Ctrl+T` | 切换备忘 / 待办 |
+| `x` `空格` | 完成 / 取消完成待办 | `Ctrl+E` | 用 `$EDITOR` 写多行 |
+| `e` / `E` | 编辑 / 在 `$EDITOR` 编辑 | `Ctrl+W` / `Ctrl+U` | 删除上一个词 / 清空 |
+| `d` | 删除（按 `y` 确认） | `Esc` | 回到浏览（保留草稿） |
+| `/` · `Esc` | 过滤 / 清除过滤 | | |
+| `s` / `r` / `q` | 切换排序 / 刷新 / 退出 | | |
 
 ---
 

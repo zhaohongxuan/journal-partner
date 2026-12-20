@@ -11,20 +11,11 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { build } from 'esbuild';
+import { cliBuildOptions } from '../scripts/build-cli.mjs';
 
-const cli = path.join(new URL('../dist/', import.meta.url).pathname, `cli.test-${process.pid}.mjs`);
+const cli = path.join(tmpdir(), `jp-cli-test-${process.pid}.mjs`);
 before(async () => {
-  mkdirSync(path.dirname(cli), { recursive: true });
-  await build({
-    entryPoints: [new URL('../src/cli/main.ts', import.meta.url).pathname],
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node20',
-    external: ['blessed'],
-    outfile: cli,
-    logLevel: 'silent',
-  });
+  await build(cliBuildOptions({ outfile: cli, logLevel: 'silent' }));
 });
 after(() => { try { rmSync(cli, { force: true }); } catch { /* no-op */ } });
 

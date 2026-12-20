@@ -112,6 +112,8 @@ export function loadJournalSettings(vault: string, config: CliConfig): JournalPa
         );
       }
       if (typeof saved.sortOrder === 'string') settings.sortOrder = saved.sortOrder as 'asc' | 'desc';
+      if (typeof saved.timestampColor === 'string') settings.timestampColor = saved.timestampColor;
+      if (typeof saved.timestampColorDark === 'string') settings.timestampColorDark = saved.timestampColorDark;
     } catch {
       // Ignore malformed plugin data and use defaults.
     }

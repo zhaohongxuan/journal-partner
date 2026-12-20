@@ -5,11 +5,8 @@
  * Design goal: writing one journal entry from a terminal must be cheaper than
  * opening Obsidian. `j "text"` is the default path; everything else is opt-in.
  */
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { readdir } from 'node:fs/promises';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { tmpdir } from 'node:os';
 import {
   appendToJournalSection, buildEntryLine, buildTaskLine, extractTags,
   findSection, generateTimestamp, normalizeTag, parseJournalEntries,
@@ -23,7 +20,9 @@ import {
 import { addDays, dailyNotePath, parseDate } from './vault';
 import { commit, readSnapshot } from './write';
 import { buildObsidianUrl, openUrl } from './obsidian';
-import { runInteractivePrompt } from './prompt';
+import { editText } from './editor';
+import { createFileStore, historicalTags } from './journal-store';
+import { runTui } from './tui/run';
 import { printCapture, printEntries, printError, useColor } from './output';
 
 const COMMANDS = new Set(['today', 'list', 'tags', 'doctor', 'init', 'completion', 'help']);
@@ -113,9 +112,9 @@ function printHelp(): void {
   j -x "完成周报"             任务条目（[ ]）
   j -t 09:20 -g '#log/code' "重构解析器"   指定时间 / 标签
   j -d 2026-12-19 "补记昨天的"
-  j -i                           交互式表单：多行正文 / 任务 / 选标签
-  j -i --via obsidian            交互填写后交给 Obsidian 写入（零文件冲突）
-  j                           无参数 → 打开 $EDITOR 写多行；管道输入也可
+  j                           打开 TUI：浏览当天时间线、写记录、完成/编辑/删除（? 看按键）
+  j -i ["预填"]               快速记录：直接进入输入，保存一条后自动退出
+  j -e                        用 $EDITOR 写一条多行记录；管道输入也可
   j today                     打印今天的记录
   j list [-n 10]              最近 N 天的记录
   j tags [--json]             历史标签（按频率排序，可接 fzf 选标签）
@@ -133,8 +132,8 @@ function printHelp(): void {
       --json          机器可读输出
       --dry-run       只计算不落盘
       --no-color      关闭颜色
-  -e, --editor        强制打开 $EDITOR
-  -i, --interactive   打开交互式表单
+  -e, --editor        用 $EDITOR 写
+  -i, --interactive   快速记录模式的 TUI（写完一条即退出）
       --via obsidian  交给运行中的 Obsidian 写入（只支持今天）
 
 环境变量: JP_VAULT, JP_CONFIG, NO_COLOR, EDITOR, VISUAL
@@ -168,54 +167,6 @@ function initConfig(): void {
     color: true,
   }, null, 2) + '\n', 'utf8');
   process.stdout.write(`已创建配置模板：${file}\n请填入 vault 绝对路径。\n`);
-}
-
-/** Walk markdown files in a vault, bounded so huge vaults stay fast. */
-async function collectMarkdown(root: string, limit = 2000): Promise<string[]> {
-  const out: string[] = [];
-  async function walk(dir: string): Promise<void> {
-    if (out.length >= limit) return;
-    let entries: Array<{ name: string; isDirectory(): boolean }> = [];
-    try {
-      entries = await readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (out.length >= limit) break;
-      if (entry.name.startsWith('.')) continue;
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) await walk(full);
-      else if (entry.name.endsWith('.md')) out.push(full);
-    }
-  }
-  await walk(root);
-  return out;
-}
-
-async function historicalTags(vault: string): Promise<Array<{ tag: string; count: number }>> {
-  const counts = new Map<string, number>();
-  for (const file of await collectMarkdown(vault)) {
-    let content: string;
-    try { content = (await readSnapshot(file)).content; } catch { continue; }
-    for (const tag of extractTags(content)) counts.set(tag, (counts.get(tag) || 0) + 1);
-  }
-  return [...counts.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([tag, count]) => ({ tag: `#${tag}`, count }));
-}
-
-function openEditor(): string {
-  const temp = path.join(tmpdir(), `journal-partner-${process.pid}.md`);
-  const command = process.env.VISUAL || process.env.EDITOR || 'vi';
-  try {
-    writeFileSync(temp, '', 'utf8');
-    const result = spawnSync('/bin/sh', ['-c', `${command} "${temp}"`], { stdio: 'inherit' });
-    if (result.error) throw result.error;
-    return readFileSync(temp, 'utf8').trim();
-  } finally {
-    if (existsSync(temp)) rmSync(temp, { force: true });
-  }
 }
 
 function timestampFor(args: Args, settings: ReturnType<typeof loadJournalSettings>, now: Date): string {
@@ -307,26 +258,32 @@ async function main(): Promise<void> {
   }
 
   let text = args.text.join(' ').trim();
-  let task = args.task;
+  const task = args.task;
   const tags = new Set(args.tags.map(normalizeTag).filter(Boolean));
 
-  if (args.interactive) {
-    const suggestions = (await historicalTags(vault)).slice(0, 8).map(item => item.tag);
-    const result = await runInteractivePrompt({
-      timestamp, date: dateKey,
-      notePath: args.viaObsidian ? undefined : dailyNotePath(vault, date, config),
-      suggestions,
-      initialText: text, initialTask: task,
+  // `j` alone in a terminal opens the TUI; `j -i` is its quick-capture mode.
+  const tty = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  if (args.interactive || (tty && !text && !args.editor && !args.at)) {
+    const draft = [text, ...tags].filter(Boolean).join(' ');
+    const written = await runTui({
+      store: createFileStore({ vault, config, settings, dryRun: args.dryRun, viaObsidian: args.viaObsidian }),
+      date,
+      accent: settings.timestampColorDark || settings.timestampColor,
+      draft: draft ? `${draft} ` : '',
+      task,
+      startInInsert: args.interactive || Boolean(draft) || task,
+      once: args.interactive,
+      dryRun: args.dryRun,
     });
-    if (!result) { printError('已取消。'); return; }
-    text = result.text;
-    task = result.task;
-    for (const tag of result.tags) tags.add(tag);
-  } else {
-    if (!text && args.editor) text = openEditor();
-    if (!text && !process.stdin.isTTY) text = readFileSync(0, 'utf8').trim();
-    if (!text && process.stdin.isTTY) text = openEditor();
+    if (written > 0 && !args.quiet) {
+      process.stdout.write(`✓ 本次写入 ${written} 条${args.dryRun ? '（dry-run，未写入）' : ''}\n`);
+    }
+    return;
   }
+
+  if (!text && args.editor) text = editText();
+  if (!text && !process.stdin.isTTY) text = readFileSync(0, 'utf8').trim();
+  if (!text && process.stdin.isTTY) text = editText();
   if (!text) {
     printError('内容为空，未写入。');
     process.exitCode = 1;

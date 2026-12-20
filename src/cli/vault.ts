@@ -94,6 +94,11 @@ export function parseDate(input: string): Date {
   return date;
 }
 
+/** Local-day key, `YYYY-MM-DD`. */
+export function formatDateKey(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 export function addDays(date: Date, days: number): Date {
   const copy = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   copy.setDate(copy.getDate() + days);

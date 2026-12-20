@@ -10,19 +10,26 @@ export default defineConfig([
     ignores: ["dist/**", "node_modules/**", "main.js", "styles.css", "test/**"],
   },
   {
-    files: ["**/*.ts"],
+    files: ["**/*.ts", "**/*.tsx"],
     languageOptions: {
       parser: tsparser,
-      parserOptions: { project: "./tsconfig.json" },
+      parserOptions: { project: "./tsconfig.json", ecmaFeatures: { jsx: true } },
     },
   },
   {
     // The terminal client is a Node program, not an Obsidian plugin bundle.
-    files: ["src/cli/**/*.ts"],
+    files: ["src/cli/**/*.ts", "src/cli/**/*.tsx"],
     rules: {
       "no-undef": "off",
       "obsidianmd/no-nodejs-modules": "off",
       "obsidianmd/hardcoded-config-path": "off",
+      // Node timers; there is no Obsidian popout window in a terminal.
+      "obsidianmd/prefer-window-timers": "off",
     },
+  },
+  {
+    files: ["scripts/**/*.mjs"],
+    languageOptions: { globals: { process: "readonly" } },
+    rules: { "obsidianmd/no-nodejs-modules": "off" },
   },
 ]);
