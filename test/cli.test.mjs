@@ -14,10 +14,14 @@ import { build } from 'esbuild';
 import { cliBuildOptions } from '../scripts/build-cli.mjs';
 
 const cli = path.join(tmpdir(), `jp-cli-test-${process.pid}.mjs`);
+/** Temp files and vaults this run created; removed in `after`. */
+const created = [cli];
 before(async () => {
   await build(cliBuildOptions({ outfile: cli, logLevel: 'silent' }));
 });
-after(() => { try { rmSync(cli, { force: true }); } catch { /* no-op */ } });
+after(() => {
+  for (const item of created) rmSync(item, { recursive: true, force: true });
+});
 
 function localDate() {
   const now = new Date();
@@ -26,6 +30,7 @@ function localDate() {
 
 function makeVault({ heading = 'Journal', level = 2, format = 'YYYY-MM-DD' } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'jp-vault-'));
+  created.push(root);
   mkdirSync(path.join(root, '.obsidian', 'plugins', 'journal-partner'), { recursive: true });
   writeFileSync(path.join(root, '.obsidian', 'daily-notes.json'), JSON.stringify({ folder: '', format }));
   writeFileSync(
@@ -99,6 +104,7 @@ test('today --json returns structured entries', () => {
 test('CLI config heading overrides the plugin setting', () => {
   const vault = makeVault({ heading: 'Journal' });
   const config = path.join(tmpdir(), `jp-config-${process.pid}-${Date.now()}.json`);
+  created.push(config);
   writeFileSync(config, JSON.stringify({ heading: '日志', headingLevel: 3 }));
   writeFileSync(path.join(vault, '2026-12-18.md'), '### 日志\n\n- 07:00 旧条目\n');
   run(vault, ['-d', '2026-12-18', '-t', '07:30', '新条目'], { env: { JP_CONFIG: config } });

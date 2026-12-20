@@ -131,58 +131,74 @@ obsidian://journal-partner?text=<URL编码内容>&audio=<vault相对路径>
 
 ---
 
-## 🖥️ 命令行版（jp）
+## 🖥️ 命令行版（j）
 
-不想为了记一句话而打开 Obsidian？CLI 版直接把条目写进同一份 Daily Note，插件下次打开就能看到。它复用插件的核心解析逻辑，因此时间戳、任务、标签格式完全一致。
+不想为了记一句话而打开 Obsidian？命令行版直接写进同一份 Daily Note，插件里马上就能看到。它和插件共用同一套解析逻辑，时间戳、待办、标签格式完全一致。
 
-```bash
-# 构建（输出单文件 dist/cli.mjs，需要 Node 22+）并把 j 放进 PATH
-npm install && npm run build:cli
-ln -s "$(pwd)/dist/cli.mjs" /usr/local/bin/j
+它有两种用法：
 
-# 首次配置（生成 ~/.config/journal-partner/config.json，填入 vault 绝对路径）
-j init
-# 也可以用环境变量临时指定
-export JP_VAULT="/path/to/your/vault"
-```
+- **TUI**：输入 `j` 打开一个 neovim 风格的全屏界面，浏览当天时间线，写记录、完成待办、编辑、删除都在里面完成。
+- **一行命令**：`j "想法"` 直接写入一条，适合脚本、管道和 tmux 浮窗。
 
-**日常用法**
+### 安装
+
+需要 Node.js 22 或更高版本（`node -v` 查看）。
 
 ```bash
-j                                         # 打开 TUI：浏览当天时间线、写记录、完成 / 编辑 / 删除
-j -i                                      # 快速记录：直接进入输入，保存一条后自动退出
-j "刚想到的点子"                          # 当前时间，追加到今天的 ## Journal
-j -x "完成周报"                           # 任务条目 - HH:MM [ ] ...
-j -t 09:20 -g '#log/code' "重构了解析器"   # 指定时间 + 标签
-j -d 2026-12-19 "补记昨天的"
-j -i --via obsidian                       # 写好后交给 Obsidian 写入，零文件冲突
-j -e                                      # 用 $EDITOR 写一条多行记录
-echo "从别处来的想法" | j
-j today                                   # 回看今天
-j list -n 7 --json                        # 最近 7 天，机器可读
-j -g "$(j tags | fzf)" "新条目"             # 从历史标签里挑一个
-j doctor                                  # 检查 vault / 配置 / 日记路径解析是否正确
-j completion zsh | source /dev/stdin      # bash / zsh / fish 补全
+git clone https://github.com/zhaohongxuan/journal-partner.git
+cd journal-partner
+npm install
+npm run build:cli          # 生成单文件 dist/cli.mjs，运行时不依赖 node_modules
+
+# 把 j 放进 PATH（任选一种）
+ln -s "$(pwd)/dist/cli.mjs" /usr/local/bin/j   # 软链接：以后重新 build 自动生效
+cp dist/cli.mjs /usr/local/bin/j              # 复制：可以删掉仓库目录，更新时需重新复制
 ```
 
-**在终端里更快一点**
+更新时在仓库目录执行 `git pull && npm install && npm run build:cli`，用复制方式安装的再复制一次。
+
+### 配置
 
 ```bash
-# ~/.tmux.conf —— 按 M-j 弹出快速记录浮窗，写完一条自动关闭
-bind-key -n M-j popup -E -w 80% -h 60% 'j -i'
+j init      # 生成 ~/.config/journal-partner/config.json
 ```
 
-**安全**
+把 `vault` 改成你的 Obsidian 库根目录（包含 `.obsidian` 的那个文件夹），然后检查：
 
-- 写入采用临时文件 + 原子替换；若文件在读取后被 Obsidian 改动，会拒绝写入而不是覆盖
-- TUI 修改条目前会重读文件，确认该条没有在别处被改过，否则拒绝并刷新；外部改动会在约 1 秒内自动刷新到界面
-- `--dry-run` 可预览但不落盘；`-q` / `--json` 方便脚本集成
-- 时间戳格式、目标标题等来自插件的 `data.json`，CLI 配置只覆盖必要项；改一处两边同步
-- `--via obsidian` 通过 `obsidian://journal-partner?...` 交给运行中的 Obsidian 写入，适合 vault 正在被编辑或 iCloud 同步时；协议只支持今天，任务写成 `- HH:MM [ ] ...`
+```bash
+j doctor
+# vault:      /Users/you/Documents/MyVault
+# heading:    ## Journal
+# timestamp:  HH:mm / \d{2}:\d{2}
+# today note: /Users/you/Documents/MyVault/Journal/2026/12/2026-12-20.md
+```
 
-**TUI（`j` / `j -i`）**
+`today note` 指向你今天的日记，就说明配置正确。大部分设置会自动读取，不用重复配置：
 
-基于 [Ink](https://github.com/vadimdemedes/ink)，neovim 式的分模式界面：上方是当天时间线，下方是输入框、标签补全行、状态栏（模式 / 日记路径 / 条数 / 待办进度 / 时间）和按键提示。按 `?` 查看全部按键。
+- 日记的文件夹和文件名格式来自 Obsidian「日记」核心插件的设置
+- 目标标题、时间戳格式、颜色、排序来自本插件的设置
+
+临时换一个库可以用 `--vault 路径` 或环境变量 `JP_VAULT`。
+
+### 使用 TUI
+
+```bash
+j           # 打开完整界面
+j -i        # 快速记录：直接进入输入，保存一条后自动退出
+```
+
+界面从上到下依次是：当天时间线、输入框、标签补全行、状态栏（模式 / 日记路径 / 条数 / 待办进度 / 时间）和按键提示。
+
+它像 vim 一样分模式：打开时处于**浏览模式（NORMAL）**，按 `i` 进入**写作模式（INSERT）**，按 `Esc` 返回。几个常见操作：
+
+1. **写一条**：按 `i`，输入内容，`Enter` 保存。保存后仍停在输入框，可以接着写下一条。
+2. **写待办**：按 `t` 再输入；或者在写作时按 `Ctrl+T` 在备忘和待办之间切换。
+3. **加标签**：输入 `#` 会按使用频率列出历史标签，`↑` `↓` 选择，`Tab` 接受。
+4. **完成待办**：`Esc` 回到浏览模式，`j` `k` 移到这条待办，按 `x`。
+5. **写长内容**：写作时按 `Ctrl+E` 打开 `$EDITOR`（如 vim），保存退出后写入；清空内容再退出等于取消。
+6. **看别的日子**：`h` 前一天，`l` 后一天，`.` 回到今天。
+
+按 `?` 可以随时查看全部按键：
 
 | 浏览（NORMAL） | | 写作（INSERT） | |
 |---|---|---|---|
@@ -195,6 +211,40 @@ bind-key -n M-j popup -E -w 80% -h 60% 'j -i'
 | `d` | 删除（按 `y` 确认） | `Esc` | 回到浏览（保留草稿） |
 | `/` · `Esc` | 过滤 / 清除过滤 | | |
 | `s` / `r` / `q` | 切换排序 / 刷新 / 退出 | | |
+
+Obsidian 开着也可以放心用：在 Obsidian 里改了当天日记，TUI 会在约 1 秒内自动刷新。
+
+**配合 tmux**：在 `~/.tmux.conf` 里加一行，按 `Alt+J` 就在当前窗口上方弹出快速记录，写完一条自动关闭，不用离开手头的工作：
+
+```bash
+bind-key -n M-j popup -E -w 80% -h 60% 'j -i'
+```
+
+### 一行命令
+
+```bash
+j "刚想到的点子"                          # 当前时间，追加到今天的 ## Journal
+j -x "完成周报"                           # 待办：- [ ] HH:MM 完成周报
+j -t 09:20 -g '#log/code' "重构了解析器"   # 指定时间 + 标签
+j -d 2026-12-19 "补记昨天的"              # 写到指定日期
+j -e                                      # 用 $EDITOR 写一条多行记录
+echo "从别处来的想法" | j                 # 管道输入
+j -i --via obsidian                       # 交给正在运行的 Obsidian 写入（只支持今天）
+j today                                   # 打印今天的记录
+j list -n 7 --json                        # 最近 7 天，JSON 输出
+j tags                                    # 历史标签，按频率排序
+j -g "$(j tags | fzf)" "新条目"             # 配合 fzf 挑一个标签
+j completion zsh | source /dev/stdin      # bash / zsh / fish 补全
+```
+
+`j --help` 查看全部参数。
+
+### 安全
+
+- 写入先写临时文件再原子替换；如果文件在读取后被 Obsidian 改动，会拒绝写入，不会覆盖。
+- TUI 修改或删除某条记录前会重读文件，确认这条没有在别处被改过，否则拒绝并刷新。
+- `--dry-run` 只预览不写入；`-q` 和 `--json` 方便在脚本里使用。
+- `--via obsidian` 通过插件的 `obsidian://journal-partner?...` 链接让 Obsidian 自己写入，适合文件正被编辑或 iCloud 正在同步的时候。它只能写今天，待办会写成 `- HH:MM [ ] ...`。
 
 ---
 

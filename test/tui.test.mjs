@@ -2,9 +2,9 @@
  * TUI behaviour tests (src/cli/tui/app.tsx) using ink-testing-library against
  * a throwaway vault through the real file store.
  */
-import { test, before, afterEach } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -13,8 +13,13 @@ import { cliBuildOptions } from '../scripts/build-cli.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 let T;
+const outfile = path.join(tmpdir(), `jp-tui-test-${process.pid}.mjs`);
+/** Temp files and vaults this run created; removed in `after`. */
+const created = [outfile];
+after(() => {
+  for (const item of created) rmSync(item, { recursive: true, force: true });
+});
 before(async () => {
-  const outfile = path.join(tmpdir(), `jp-tui-test-${process.pid}.mjs`);
   // One bundle so the app, Ink and ink-testing-library share a single React.
   await build(cliBuildOptions({
     entryPoints: undefined,
@@ -41,6 +46,7 @@ const KEY = { down: '\u001B[B', enter: '\r', esc: '\u001B', tab: '\t', ctrlT: '\
 
 function makeVault(body) {
   const vault = mkdtempSync(path.join(tmpdir(), 'jp-tui-'));
+  created.push(vault);
   mkdirSync(path.join(vault, '.obsidian'), { recursive: true });
   writeFileSync(path.join(vault, '.obsidian', 'daily-notes.json'), JSON.stringify({ folder: '', format: 'YYYY-MM-DD' }));
   const note = path.join(vault, '2026-12-20.md');
