@@ -5,6 +5,21 @@ All notable changes to **Journal Partner** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.34.0] — 2026-12-21
+
+### Added
+
+- 速记输入框自动保存草稿：文字、已选标签、任务模式和待发图片在每次编辑后约 0.3 秒写入本地存储，Obsidian 崩溃或关闭都不会丢。下次打开速记面板时，输入框上方提示「发现未提交的草稿」，可选「恢复」或「丢弃」；恢复时若输入框里已有新内容则追加而不是覆盖。提交成功后草稿自动清除。
+- 速记输入框里的图片支持点击预览：输入框下方的待发图片缩略图、以及输入框内渲染出的图片，点击后打开与时间线相同的灯箱（可缩放、复制图片）。
+
+### Changed
+
+- 宽屏（视图宽度 ≥ 800px）下导航一律竖排在左栏，去掉了「桌面端导航方向」设置；单列模式和移动端仍是顶部横向。
+
+### Fixed
+
+- 点击 NOTE 提交后时间线不再需要切换 tab 才刷新：提交后直接重读当天日记，并且不再被尚未同步的编辑器缓冲区覆盖。
+
 ## [2.33.0] — 2026-12-16
 
 ### Added

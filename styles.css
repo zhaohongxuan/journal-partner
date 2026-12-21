@@ -3044,10 +3044,8 @@ body.is-mobile .jp-tab-bar {
    wide (view ≥ 800px):  rail | writing | cards
    full (view ≥ 1120px): rail expands with a calendar and the tag list, and the
                          three columns are capped and centred as one block.
-   The rail only exists in the multi-column tiers. It carries the navigation
-   when the direction setting is vertical (icon strip in `wide`, labelled list
-   in `full`); with the default horizontal direction the navigation stays a bar
-   on top and the rail is limited to the calendar and tags in `full`.
+   The rail only exists in the multi-column tiers, and it always carries the
+   navigation (icon strip in `wide`, labelled list in `full`).
    Mobile never gets a rail and keeps the horizontal bar. */
 .jp-tab-btn.jp-desktop-search {
   display: none;
@@ -3106,34 +3104,8 @@ body.is-mobile .jp-tab-bar {
   gap: 12px;
   animation: jp-side-in 0.16s ease-out;
 }
-/* Horizontal navigation (`jp-nav-horizontal`): its own row above the columns.
-   The rail keeps the calendar and tag list in the full tier — it just no
-   longer carries the navigation. */
-.jp-capture-root.jp-nav-horizontal.jp-layout-wide {
-  grid-template-rows: auto minmax(min-content, 1fr);
-}
-.jp-capture-root.jp-nav-horizontal > .jp-tab-bar {
-  grid-column: 1 / -1;
-  grid-row: 1;
-  min-width: 0;
-}
-.jp-capture-root.jp-nav-horizontal > .jp-pane-capture,
-.jp-capture-root.jp-nav-horizontal > .jp-pane-stats,
-.jp-capture-root.jp-nav-horizontal > .jp-rail,
-.jp-capture-root.jp-nav-horizontal > .jp-side-panel {
-  grid-row: 2;
-}
-/* No rail (wide tier, horizontal navigation): don't reserve its column. */
-.jp-capture-root.jp-layout-wide:not(.jp-has-rail) {
-  grid-template-columns: minmax(0, 1fr) var(--jp-side-width);
-}
-.jp-capture-root.jp-layout-wide:not(.jp-has-rail) > .jp-pane-capture,
-.jp-capture-root.jp-layout-wide:not(.jp-has-rail) > .jp-pane-stats {
-  grid-column: 1;
-}
-.jp-capture-root.jp-layout-wide:not(.jp-has-rail) > .jp-side-panel {
-  grid-column: 2;
-}
+/* The single-column layout keeps its navigation bar on top; every multi-column
+   tier stacks it in the rail, so no grid row is reserved for a bar. */
 .jp-side-snapshots,
 .jp-layout-wide .jp-planning-widgets {
   display: flex;
@@ -3403,26 +3375,9 @@ body.is-mobile .jp-tab-bar {
 .jp-layout-wide.jp-timeline-theme-card .jp-timeline-day + .jp-timeline-day {
   margin-top: 22px;
 }
-/* With the other actions faded out, a favorited heart would float mid-row. */
-.jp-layout-wide .jp-entry-actions .jp-fav-icon {
-  order: 1;
-}
 /* The task accent bar must not push a task's text out of line with memos. */
 .jp-layout-wide.jp-timeline-theme-card .jp-timeline-entry.jp-entry-task {
   padding-inline-start: 14px;
-}
-/* Entry actions step back until the row is hovered or focused; a favorited
-   heart stays, since it is state rather than an action. */
-@media (hover: hover) {
-  .jp-layout-wide .jp-entry-actions .jp-entry-action {
-    opacity: 0;
-    transition: opacity 0.12s ease;
-  }
-  .jp-layout-wide .jp-timeline-entry:hover .jp-entry-action,
-  .jp-layout-wide .jp-timeline-entry:focus-within .jp-entry-action,
-  .jp-layout-wide .jp-entry-actions .jp-fav-icon.is-active {
-    opacity: 1;
-  }
 }
 
 /* Card links are text links; Obsidian's default button chrome is too heavy. */
@@ -4118,4 +4073,78 @@ body.is-mobile .jp-tab-bar {
   height: 32px;
   padding: 8px;
   color: var(--text-muted);
+}
+
+/* ── Draft autosave: recoverable draft banner + "autosaved" status ──────── */
+.jp-draft-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--jp-tl-dot) 28%, transparent);
+  background: color-mix(in srgb, var(--jp-tl-dot) 8%, transparent);
+}
+.jp-draft-banner-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--jp-tl-dot);
+}
+.jp-draft-banner-icon svg {
+  width: 15px;
+  height: 15px;
+}
+.jp-draft-banner-body {
+  flex: 1;
+  min-width: 0;
+}
+.jp-draft-banner-text {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-normal);
+}
+.jp-draft-banner-note {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.jp-draft-banner-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+.jp-draft-banner-btn {
+  padding: 3px 10px;
+  height: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  border-radius: 4px;
+  cursor: pointer;
+  box-shadow: none;
+}
+.jp-draft-banner-restore {
+  background: color-mix(in srgb, var(--jp-tl-dot) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--jp-tl-dot) 34%, transparent);
+  color: var(--text-normal);
+}
+.jp-draft-banner-restore:hover {
+  background: color-mix(in srgb, var(--jp-tl-dot) 22%, transparent);
+}
+.jp-draft-banner-discard {
+  background: transparent;
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+}
+.jp-draft-banner-discard:hover {
+  color: var(--text-normal);
+  border-color: var(--text-muted);
+}
+.jp-draft-status {
+  margin-top: 6px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-faint);
+  text-align: right;
 }
