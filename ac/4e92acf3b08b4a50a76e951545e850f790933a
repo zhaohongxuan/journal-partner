@@ -1,0 +1,25 @@
+package.json
+  s_a9aca89352e64d::t_6bd97b1189cd7f 3
+manifest.json
+  s_a9aca89352e64d::t_6bd97b1189cd7f 4
+package-lock.json
+  s_a9aca89352e64d::t_b50c9d118689ae 3,9
+CHANGELOG.md
+  s_a9aca89352e64d::t_6bd97b1189cd7f 8-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "ac4e92acf3b08b4a50a76e951545e850f790933a",
+  "prompts": {},
+  "sessions": {
+    "s_a9aca89352e64d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d9a9ff1e-7d74-43af-9e8b-2570385cd09d",
+        "model": "group/auto-claude-sonnet-5-5"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}
