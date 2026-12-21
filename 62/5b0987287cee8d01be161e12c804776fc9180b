@@ -1,0 +1,23 @@
+CHANGELOG.md
+  s_afc78120e2aaff::t_18f30988da5b44 8
+package.json
+  s_afc78120e2aaff::t_18f30988da5b44 3
+manifest.json
+  s_afc78120e2aaff::t_18f30988da5b44 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "625b0987287cee8d01be161e12c804776fc9180b",
+  "prompts": {},
+  "sessions": {
+    "s_afc78120e2aaff": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-36edde7c-aa3a-42a9-b15f-b115dd7889cf",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}
