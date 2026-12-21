@@ -5,6 +5,26 @@ All notable changes to **Journal Partner** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.36.0] — 2026-12-21
+
+### Added
+
+- `jp` 不再依赖 Obsidian：`vault` 可以是任意已存在的文件夹，不需要 `.obsidian`。`jp init` 改为交互式向导（也可用 `--vault --folder --format --heading --level` 直接生成）；日记路径和格式由 `config.json` 的 `dailyFolder` / `dailyFormat` 决定；时间戳格式、TODO 标题等原来由插件决定的设置，可写在 `config.json` 的 `journal` 段或 vault 根的 `.journal-partner.json`，并按「默认值 < 插件 data.json < `.journal-partner.json` < `journal` 段」叠加。`jp doctor` 显示是否检测到 Obsidian。
+- TUI 新增「今日 TODO」面板：宽屏在时间线右侧，窄屏叠在上方，`Tab` 切换焦点，支持勾选、新增、编辑、删除和显示已完成；折叠时最多显示 5 条（`tui.todoCollapsedRows`），`z` 或 `Enter` 展开。
+- TUI 底部输入框新增光标编辑：`Home` / `End`、按词移动、`Ctrl+W` `Ctrl+K` `Ctrl+U` `Ctrl+D` 等。
+- TUI 输入框的 vim 模式（`tui.vimInput`，默认开）：`Esc` 进入 CMD，支持 `h l w b e 0 ^ $`、`x X D`、`d` `c` `y` 加动作、`p P r u`、`i a I A`；插入状态下快速连按 `jk` 等于 `Esc`（`tui.jkEscape`，默认开）。
+- TUI 外观：时间线带节点和竖线，各区域改为标题嵌在顶部边框上的方框，状态栏改为圆角的 lualine 风格（`tui.statusStyle`，默认 `capsule`，需要 Nerd Font，可设为 `plain`），时间线里的 `[[双链]]` 保留方括号并显示为蓝色；颜色按终端实际背景色混合，深浅色终端都适用。
+- `config.json` 新增 `tui` 段：`sortOrder`、`todo`、`todoMinColumns`、`todoCollapsedRows`、`showCompleted`、`maxEntryRows`、`vimInput`、`jkEscape`、`statusStyle`；无效值会被忽略。
+
+### Changed
+
+- 插件里的时间戳背景改为半透明胶囊：按 55% 混入当前主题底色，浅色和深色主题下都更柔和，投影换成 1px 内描边。
+- TUI 默认排序改为旧的在上、最新在底部，光标从最新一条开始，不再沿用插件的 `sortOrder`（可用 `tui.sortOrder` 设回 `desc`）；记录默认不折叠，单条最多 8 行（`tui.maxEntryRows`）。
+- TUI 底部输入框默认开启 vim 模式，`Esc` 需要按两次才回到浏览模式；设 `tui.vimInput` 为 `false` 恢复一次 `Esc`。
+- TUI 去掉底部按键提示行，改用 `?` 查看帮助；输入框随内容长高（最多 5 行）。
+- 移除不再使用的 `ink-text-input` 依赖，改用自写的输入组件。
+- README 的命令行版一节重排：先讲使用，再讲配置。
+
 ## [2.35.1] — 2026-12-21
 
 ### Changed
