@@ -45,5 +45,16 @@ jobs:
       - name: Build CLI
         run: npm run build:cli
 
+      - name: Check whether version is already published
+        id: published
+        run: |
+          if npm view "journal-partner@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "journal-partner@${GITHUB_REF_NAME#v} is already on npm; skipping publish."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Publish to npm
+        if: steps.published.outputs.exists != 'true'
         run: npm publish --provenance --access public
