@@ -5,6 +5,13 @@ All notable changes to **Journal Partner** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.35.1] — 2026-12-21
+
+### Changed
+
+- CLI 改为由 GitHub Actions 通过 npm Trusted Publishing（OIDC）自动发布并附带 provenance 签名，无需长期 npm token；发布前校验 `package.json`、`manifest.json` 与 tag 版本一致，并跳过已发布的版本。
+- `jp` 命令行工具与 Obsidian 插件统一为 2.35.1，其余功能无变化。
+
 ## [2.35.0] — 2026-12-21
 
 ### Added
