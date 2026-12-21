@@ -9,7 +9,7 @@
     "importHelpers": true,
     "jsx": "react",
     "lib": ["DOM", "ES5", "ES6", "ES7"],
-    "moduleResolution": "node"
+    "moduleResolution": "bundler"
   },
-  "include": ["**/*.ts"]
+  "include": ["**/*.ts", "**/*.tsx"]
 }

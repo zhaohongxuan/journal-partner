@@ -5,6 +5,19 @@ All notable changes to **Journal Partner** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.35.0] — 2026-12-21
+
+### Added
+
+- 新增终端版 Journal Partner（`jp` 命令，`npm install -g journal-partner`）：不用打开 Obsidian 也能在终端写日记，写入同一份 Daily Note，条目格式与插件一致。支持 `jp "想法"` 一行记录、任务 `-x`、指定时间/日期/标签、`$EDITOR`、stdin 管道，以及 `today` / `list` / `tags` / `doctor` / `init` / `completion` 子命令。
+- 新增 `jp` 全屏 TUI（基于 Ink）：浏览当天时间线，vim 风格 NORMAL/INSERT 模式，支持写记录与待办、历史标签补全、完成/编辑/删除、过滤排序、`$EDITOR` 多行输入；Obsidian 外部修改后自动刷新。
+- 支持 `--via obsidian` 通过插件 URL 协议写入，Obsidian 正在编辑同一文件时零冲突；`--dry-run` / `--json` / `-q` 方便脚本集成。
+
+### Changed
+
+- 插件与 CLI 共用零依赖的 `src/core/` 解析与时间戳内核，保证条目格式一致。
+- CLI 随插件版本发布到 npm（Trusted Publishing + provenance）。
+
 ## [2.34.0] — 2026-12-21
 
 ### Added
