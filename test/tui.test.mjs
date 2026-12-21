@@ -26,6 +26,7 @@ before(async () => {
     stdin: {
       contents: [
         "export { App, trayLayout } from './src/cli/tui/app';",
+        "export { displayText, splitTags } from './src/cli/tui/format';",
         "export { createFileStore } from './src/cli/journal-store';",
         "export { DEFAULT_SETTINGS } from './src/core/section';",
         "export { render } from 'ink-testing-library';",
@@ -103,12 +104,13 @@ test('shows the day timeline, status line and key hints', async () => {
   const { vault } = makeVault('- 08:00 早起\n- [ ] 09:00 写周报 #log/code\n');
   const ui = mount(vault);
   const frame = await waitFor(f => f.includes('写周报'), ui);
-  assert.match(frame, /Journal Partner\s+2026-12-20 周日 · 今天/);
+  assert.match(frame, /Journal Partner/);
+  assert.match(frame, /╭─ 2026-12-20 周日 · 今天 ─+ 2 条 ─╮/, 'the day and entry count sit on the timeline border');
     assert.match(frame, /08:00 ● 早起/);
   assert.match(frame, /▌ 09:00 ◉ \[ \] 写周报/); // oldest first; the cursor starts on the newest entry
   assert.match(frame, /^│\s+│\s+│$/m); // rail row between entries
   assert.match(frame, /\[ \] 写周报 #log\/code/);
-  assert.match(frame, /NORMAL\s+2026-12-20\.md · 2 条 · 待办 1\/1/);
+  assert.match(frame, /NORMAL\s+2026-12-20\.md\s+待办 1\/1\s+2\/2\s+21:30/, 'path left; task progress, cursor position and clock right');
   assert.match(frame, /\? 帮助/);
   assert.doesNotMatch(frame, /j\/k 移动 · x 完成/, 'no bottom hint row');
   ui.unmount();
@@ -185,9 +187,10 @@ test('/ filters the timeline', async () => {
   const ui = mount(vault);
   await waitFor(f => f.includes('跑步'), ui);
   await press(ui, '/', 'code', KEY.enter);
-  const frame = await waitFor(f => f.includes('过滤“code” 1'), ui);
+  const frame = await waitFor(f => f.includes('过滤 1/3'), ui);
   assert.match(frame, /读书/);
   assert.doesNotMatch(frame, /跑步/);
+  assert.match(frame, /\/code\s+1\/1/, 'the status bar shows the filter and the cursor position');
   await press(ui, KEY.esc);
   await waitFor(f => f.includes('跑步'), ui);
   ui.unmount();
@@ -242,7 +245,7 @@ test('narrow terminals stack the TODO tray above the timeline', async () => {
   const tray = lines.findIndex(line => line.includes('今日 TODO'));
   const timeline = lines.findIndex(line => line.includes('早起'));
   assert.ok(tray >= 0 && tray < timeline, 'tray renders above the timeline');
-  assert.match(frame, /今日 TODO\s+已完成 1\/2/);
+  assert.match(frame, /╭─ 今日 TODO ─+ 已完成 1\/2 · c 显示已完成 ─╮/, 'title, progress and the hidden-completed hint sit on the tray border');
   assert.doesNotMatch(frame, /买菜/, 'completed tasks are hidden by default');
 });
 
@@ -251,8 +254,8 @@ test('wide terminals put the TODO tray beside the timeline', async () => {
   const ui = mount(vault);
   Object.defineProperty(ui.stdout, 'columns', { get: () => 140, configurable: true });
   ui.stdout.emit('resize');
-  // Same row holds the first timeline entry and the tray header.
-  const frame = await waitFor(f => f.split('\n').some(line => line.includes('早起') && line.includes('今日 TODO')), ui);
+  // Both titles sit on the same top border line.
+  const frame = await waitFor(f => f.split('\n').some(line => line.includes('今天') && line.includes('今日 TODO')), ui);
   assert.ok(frame.split('\n').some(line => line.includes('写周报')));
 });
 
@@ -329,7 +332,7 @@ test('config.json tui.todo "top" stacks the tray even on a wide terminal', async
   Object.defineProperty(ui.stdout, 'columns', { get: () => 160, configurable: true });
   ui.stdout.emit('resize');
   const frame = await waitFor(f => f.includes('写周报') && f.includes('早起'), ui);
-  assert.ok(!frame.split('\n').some(line => line.includes('今日 TODO') && line.includes('早起')));
+  assert.ok(!frame.split('\n').some(line => line.includes('今日 TODO') && line.includes('今天')));
 });
 
 test('config.json tui.maxEntryRows caps how tall one entry grows', async () => {
@@ -543,7 +546,7 @@ test('the TODO tray shows five items by default and offers to expand the rest', 
   const frame = await waitFor(f => f.includes('任务5'), ui);
   assert.doesNotMatch(frame, /任务6/, 'the sixth is folded away');
   assert.match(frame, /还有 3 条 · Tab 后按 z 展开/);
-  assert.match(frame, /今日 TODO\s+已完成 0\/8/, 'the header still counts every task');
+  assert.match(frame, /╭─ 今日 TODO ─+ 已完成 0\/8 ─╮/, 'the title still counts every task');
 });
 
 test('z expands the tray, shows every task, and z again folds it', async () => {
@@ -593,7 +596,7 @@ test('few tasks show no fold hint, and the wide layout folds the same way', asyn
   const wide = mount(many.vault);
   Object.defineProperty(wide.stdout, 'columns', { get: () => 140, configurable: true });
   wide.stdout.emit('resize');
-  const wideFrame = await waitFor(f => f.split('\n').some(line => line.includes('早起') && line.includes('今日 TODO')) && f.includes('任务5'), wide);
+  const wideFrame = await waitFor(f => f.split('\n').some(line => line.includes('今天') && line.includes('今日 TODO')) && f.includes('任务5'), wide);
   assert.doesNotMatch(wideFrame, /任务6/);
   assert.match(wideFrame, /还有 3 条/);
 });
@@ -620,4 +623,57 @@ test('o in the TODO tray opens a new TODO, like a (and vim\'s o)', async () => {
   await press(ui, '回邮件', KEY.enter);
   await waitFor(f => f.includes('✓ 已加入今日 TODO'), ui);
   assert.match(readFileSync(note, 'utf8'), /## Planning\n- \[ \] 回邮件\n- \[ \] 写周报\n/);
+});
+
+test('the status bar is a capsule by default and plain when tui.statusStyle says so', async () => {
+  const { vault } = makeVault('- 08:00 早起\n');
+  const capsule = mount(vault);
+  const frame = await waitFor(f => f.includes('早起'), capsule);
+  const bar = frame.split('\n').find(line => line.includes('NORMAL'));
+  assert.ok(bar.startsWith('\ue0b6') || bar.trimStart().startsWith('\ue0b6'), 'rounded left cap before the mode block');
+  assert.ok(bar.trimEnd().endsWith('\ue0b4'), 'rounded right cap after the clock');
+  assert.match(bar, /21:30/);
+
+  const plain = mount(vault, { ui: { statusStyle: 'plain' } });
+  const plainFrame = await waitFor(f => f.includes('早起'), plain);
+  const plainBar = plainFrame.split('\n').find(line => line.includes('NORMAL'));
+  assert.doesNotMatch(plainBar, /[\ue0b4\ue0b6]/, 'no powerline glyphs in plain style');
+  assert.match(plainBar, /21:30/);
+});
+
+test('the status bar shows the cursor position and follows the TODO focus', async () => {
+  const { vault } = makePlanningVault('- [ ] 写周报\n- [ ] 回邮件\n', '- 08:00 早起\n- 09:00 读书\n');
+  const ui = mount(vault);
+  await waitFor(f => /NORMAL.*2\/2/.test(f), ui);
+  await press(ui, 'k');
+  await waitFor(f => /NORMAL.*1\/2/.test(f), ui);
+  await press(ui, KEY.tab);
+  await waitFor(f => /TODO.*TODO 1\/2/.test(f), ui);
+});
+
+test('wiki links keep their [[ ]] in the timeline, aliases show as the alias, and embeds stay short', async () => {
+  const { displayText, splitTags } = T;
+  assert.equal(displayText('读了 [[读书笔记]] 很有收获'), '读了 [[读书笔记]] 很有收获');
+  assert.equal(displayText('看 [[2026-12-20|昨天]]'), '看 [[昨天]]');
+  assert.equal(displayText('![[photo.png|300]] 与 ![[note-embed]] 与 ![[a.m4a]]'), '[图片] 与 [note-embed] 与 [录音]');
+  assert.equal(displayText('[官网](https://example.com) ![x](https://a/b.png)'), '官网 [图片]');
+
+  assert.deepEqual(splitTags('读 [[笔记]] #idea'), [
+    { text: '读 ', tag: false },
+    { text: '[[笔记]]', tag: false, link: true },
+    { text: ' ', tag: false },
+    { text: '#idea', tag: true },
+  ]);
+  assert.deepEqual(splitTags('#a [[b]]#c'), [
+    { text: '#a', tag: true },
+    { text: ' ', tag: false },
+    { text: '[[b]]', tag: false, link: true },
+    { text: '#c', tag: false },
+  ], 'a tag needs whitespace before it, so #c right after a link stays plain');
+  assert.deepEqual(splitTags('[[含 # 号的笔记]]'), [{ text: '[[含 # 号的笔记]]', tag: false, link: true }], '# inside a link is not a tag');
+
+  const { vault } = makeVault('- 08:00 读了 [[读书笔记]] 和 [[2026-12-20|昨天]]\n');
+  const ui = mount(vault);
+  const frame = await waitFor(f => f.includes('读了'), ui);
+  assert.match(frame, /读了 \[\[读书笔记\]\] 和 \[\[昨天\]\]/);
 });

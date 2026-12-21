@@ -205,7 +205,7 @@ test('jp init writes a tui block; invalid tui values are ignored without breakin
   created.push(config);
   run(vault, ['init'], { env: { JP_CONFIG: config } });
   const written = JSON.parse(readFileSync(config, 'utf8'));
-  assert.deepEqual(written.tui, { sortOrder: 'asc', todo: 'auto', todoMinColumns: 110, showCompleted: false, maxEntryRows: 8, vimInput: true, jkEscape: true, todoCollapsedRows: 5 });
+  assert.deepEqual(written.tui, { sortOrder: 'asc', todo: 'auto', todoMinColumns: 110, showCompleted: false, maxEntryRows: 8, vimInput: true, jkEscape: true, todoCollapsedRows: 5, statusStyle: 'capsule' });
   writeFileSync(config, JSON.stringify({ tui: { sortOrder: 'sideways', todo: 7, maxEntryRows: -3 } }));
   const output = run(vault, ['--at', '10:00', '仍然可用'], { env: { JP_CONFIG: config } });
   assert.match(output, /✓ 10:00/);

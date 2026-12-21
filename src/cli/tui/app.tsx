@@ -3,12 +3,13 @@
  * header · timeline window · compose line · completion row · status line · key hints.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Spacer, Text, useApp, useInput, useWindowSize, type Key } from 'ink';
+import { Box, Spacer, Text, useApp, useInput, useWindowSize, type BoxProps, type Key } from 'ink';
 import { sortJournalEntries, type JournalEntry } from '../../core/section';
 import { getTimestampFormats } from '../../core/time-format';
 import type { DayView, EntryRef, JournalStore, TagCount } from '../journal-store';
 import type { DailyTodo } from '../../todos';
 import type { TuiConfig } from '../config';
+import type { RowColors } from '../terminal-theme';
 import { addDays } from '../vault';
 import {
   acceptTag, dayLabel, displayText, matchesFilter,
@@ -29,7 +30,7 @@ export interface AppProps {
   /** Timestamp/badge color shared with the Obsidian plugin. */
   accent: string;
   /** Capsule colors for timestamps, already resolved for the terminal's light/dark theme. */
-  stamp?: { fg: string; bg: string; sel: string };
+  stamp?: RowColors;
   /** `tui` block of config.json. */
   ui?: TuiConfig;
   draft?: string;
@@ -50,6 +51,11 @@ const CHROME_ROWS = 9;
 /** The compose box grows with its text up to this many text rows; beyond that it shows the tail. */
 const MAX_COMPOSE_ROWS = 5;
 const DEFAULT_MAX_ENTRY_ROWS = 8;
+/** Powerline half circles (Nerd Font) that round the ends of the status bar. */
+const CAP_LEFT = '\ue0b6';
+const CAP_RIGHT = '\ue0b4';
+/** Strip color when the terminal background is unknown. */
+const FALLBACK_BAR_COLOR = '#3b4048';
 /** Where the cursor rests for a given sort order: the newest entry. */
 const newestIndex = (order: 'asc' | 'desc'): number => (order === 'asc' ? Number.MAX_SAFE_INTEGER : 0);
 /** Default width from which the TODO tray sits right of the timeline; narrower, it stacks above. */
@@ -227,11 +233,47 @@ function Hint({ text, show }: { text: string; show: boolean }): React.ReactEleme
   return show ? <Text color={HINT_COLOR} italic wrap="truncate-end">{text}</Text> : null;
 }
 
+/**
+ * A rounded frame with its title sitting on the top border: `╭─ 标题 ─────── 右侧文字 ─╮`.
+ * Ink cannot put text in a border, so the top line is drawn by hand and the body is a Box without a top edge.
+ * `width` and `height` are the outer size (border included) and must be exact so the two parts line up.
+ */
+function Panel({ title, right, width, height, color, children, bodyProps }: {
+  title: string;
+  right?: string;
+  width: number;
+  height: number;
+  color: string;
+  children?: React.ReactNode;
+  bodyProps?: BoxProps;
+}): React.ReactElement {
+  const titleWidth = textWidth(title);
+  let rightText = right ?? '';
+  // ╭─ title ───── right ─╮  =  3 + title + 1 + fill + (1 + right + 2) + 1; drop the right text when it cannot fit.
+  if (rightText && width - titleWidth - 5 < textWidth(rightText) + 4) rightText = '';
+  const fill = Math.max(0, width - titleWidth - 5 - (rightText ? textWidth(rightText) + 3 : 0));
+  return (
+    <Box flexDirection="column" width={width} height={height} flexShrink={0}>
+      <Box height={1} flexShrink={0}>
+        <Text color={color}>╭─ </Text>
+        <Text color={color} bold>{title}</Text>
+        <Text color={color}>{` ${'─'.repeat(fill)}`}</Text>
+        {rightText ? <Text dimColor>{` ${rightText} `}</Text> : null}
+        <Text color={color}>{rightText ? '─╮' : '╮'}</Text>
+      </Box>
+      <Box borderStyle="round" borderTop={false} borderColor={color} flexDirection="column" paddingX={1}
+        width={width} height={height - 1} overflow="hidden" {...bodyProps}>
+        {children}
+      </Box>
+    </Box>
+  );
+}
+
 function Tagged({ text }: { text: string }): React.ReactElement {
   return (
     <>
       {splitTags(text).map((segment, index) => (
-        <Text key={index} color={segment.tag ? 'cyan' : undefined}>{segment.text}</Text>
+        <Text key={index} color={segment.tag ? 'cyan' : segment.link ? 'blue' : undefined}>{segment.text}</Text>
       ))}
     </>
   );
@@ -241,7 +283,7 @@ interface RowProps {
   entry: JournalEntry;
   selected: boolean;
   accent: string;
-  stamp?: { fg: string; bg: string; sel: string };
+  stamp?: RowColors;
   tsWidth: number;
   bodyWidth: number;
   height: number;
@@ -286,8 +328,8 @@ interface TrayProps {
   focused: boolean;
   enabled: boolean;
   accent: string;
-  stamp?: { fg: string; bg: string; sel: string };
-  width?: number;
+  stamp?: RowColors;
+  width: number;
   /** Outer height including the border. */
   height: number;
   showCompleted: boolean;
@@ -311,20 +353,14 @@ export function trayLayout(total: number, collapsedRows: number, expanded: boole
 
 /** Today's TODO tray: planning tasks with a scrolling window around the cursor. */
 function TodoTray({ todos, total, open, cursor, focused, enabled, accent, stamp, width, height, showCompleted, expanded, collapsedRows }: TrayProps): React.ReactElement {
-  const layout = trayLayout(todos.length, collapsedRows, expanded, height - 3);
+  const layout = trayLayout(todos.length, collapsedRows, expanded, height - 2);
   const slots = layout.slots;
   const top = Math.max(0, Math.min(cursor - Math.floor(slots / 2), todos.length - slots));
   const visible = todos.slice(top, top + slots);
   const hidden = total - todos.length;
+  const progress = total ? `已完成 ${total - open}/${total}${hidden > 0 && !showCompleted ? ' · c 显示已完成' : ''}` : '';
   return (
-    <Box borderStyle="round" borderColor={focused ? accent : 'gray'} flexDirection="column" paddingX={1}
-      width={width} height={height} flexShrink={0} overflow="hidden">
-      <Box height={1} flexShrink={0}>
-        <Text color={stamp?.fg ?? accent} bold>今日 TODO</Text>
-        <Text dimColor>{total ? `  已完成 ${total - open}/${total}` : ''}</Text>
-        <Spacer />
-        {hidden > 0 && !showCompleted ? <Text dimColor>c 显示已完成</Text> : null}
-      </Box>
+    <Panel title="今日 TODO" right={progress} width={width} height={height} color={focused ? accent : 'gray'}>
       {!enabled ? (
         <Text dimColor wrap="truncate-end">TODO 模块已在插件设置中关闭</Text>
       ) : todos.length === 0 ? (
@@ -349,7 +385,7 @@ function TodoTray({ todos, total, open, cursor, focused, enabled, accent, stamp,
           <Text dimColor wrap="truncate-end">{trayHint(todos.length - slots, expanded, focused)}</Text>
         </Box>
       ) : null}
-    </Box>
+    </Panel>
   );
 }
 
@@ -824,14 +860,14 @@ export function App(props: AppProps): React.ReactElement {
 
   // ── layout ──
   const wide = todoEnabled && (ui.todo === 'right' || (ui.todo !== 'top' && width >= (ui.todoMinColumns ?? DEFAULT_WIDE_COLUMNS)));
-  const trayWidth = wide ? Math.min(48, Math.floor(width * 0.36)) : undefined;
+  const trayWidth = wide ? Math.min(48, Math.floor(width * 0.36)) : 0;
   // Stacked tray: header + a few rows + border; hidden when there is nothing to show and it isn't focused.
   const stackedTray = !wide && todoEnabled && (allTodos.length > 0 || focus === 'todos');
   const collapsedRows = ui.todoCollapsedRows ?? DEFAULT_TODO_COLLAPSED_ROWS;
-  // Body rows the stacked tray may use: keep three rows for the timeline, minus the tray's border and title.
-  const stackedCapacity = timelineRows - 3 - 3;
+  // Body rows the stacked tray may use: keep three rows for the timeline, minus the tray's two border rows.
+  const stackedCapacity = timelineRows - 3 - 2;
   const stackedLayout = trayLayout(todos.length, collapsedRows, todoExpanded, stackedCapacity);
-  const stackedHeight = stackedTray ? stackedLayout.slots + (stackedLayout.hint ? 1 : 0) + 3 : 0;
+  const stackedHeight = stackedTray ? stackedLayout.slots + (stackedLayout.hint ? 1 : 0) + 2 : 0;
   const trayHeight = stackedTray && stackedCapacity >= 1 && timelineRows - stackedHeight >= 3 ? stackedHeight : 0;
   const listRows = timelineRows - trayHeight;
   const inner = (wide && trayWidth ? width - trayWidth : width) - 4;
@@ -857,9 +893,6 @@ export function App(props: AppProps): React.ReactElement {
 
   const openTasks = view ? view.entries.filter(entry => entry.type === 'task' && !entry.completed).length : 0;
   const allTasks = view ? view.entries.filter(entry => entry.type === 'task').length : 0;
-  const stats = view
-    ? ` · ${view.entries.length} 条${allTasks ? ` · 待办 ${openTasks}/${allTasks}` : ''}${filter ? ` · 过滤“${filter}” ${entries.length}` : ''}`
-    : '';
 
   const modeLabel = inVimNormal ? 'CMD' : mode === 'insert' ? (editing || editingTodo ? 'EDIT' : todoCompose ? 'TODO' : 'INSERT')
     : mode === 'normal' && focus === 'todos' ? 'TODO' : mode.toUpperCase();
@@ -868,6 +901,11 @@ export function App(props: AppProps): React.ReactElement {
   const helpWrite = vimEnabled
     ? [...HELP_WRITE.filter(([keys]) => keys !== 'Esc'), ...helpVim(ui.jkEscape !== false)]
     : HELP_WRITE;
+  const composeTitle = mode === 'confirm' ? '确认删除'
+    : mode === 'filter' ? '过滤'
+      : mode === 'insert'
+        ? (editingTodo ? '编辑 TODO' : todoCompose ? '新增 TODO' : editing ? `编辑 ${editing.timestamp}` : task ? '待办' : '备忘') + (inVimNormal ? ' · CMD' : '')
+        : '输入';
   const composeBorder = inVimNormal ? 'yellow' : mode === 'insert' ? 'green' : mode === 'filter' ? 'yellow' : mode === 'confirm' ? 'red' : 'gray';
 
   let emptyText = '加载中…';
@@ -877,20 +915,41 @@ export function App(props: AppProps): React.ReactElement {
     else emptyText = '还没有记录，按 i 写下第一条';
   }
 
+  const capsule = (ui.statusStyle ?? 'capsule') === 'capsule';
+  const barColor = stamp?.bar ?? FALLBACK_BAR_COLOR;
+  // Right-hand status: filter, task progress and the cursor position, then the clock.
+  const position = focus === 'todos'
+    ? (todos.length ? `TODO ${todoCursor + 1}/${todos.length}` : '')
+    : (entries.length ? `${cursor + 1}/${entries.length}` : '');
+  const taskProgress = allTasks ? `待办 ${openTasks}/${allTasks}` : '';
+  const statusBody = (
+    <>
+      <Box flexShrink={1}>
+        <Text wrap="truncate-middle">{` ${view ? view.relativePath : '…'}${view && !view.exists ? ' [新]' : ''}${props.dryRun ? ' [dry-run]' : ''}`}</Text>
+      </Box>
+      <Spacer />
+      {busy ? <Text color="yellow">{'… '}</Text> : null}
+      {message ? <Text color={toneColor[message.tone]} wrap="truncate-end">{`${message.text}  `}</Text> : null}
+      {filter ? <Text color="yellow">{`/${filter}  `}</Text> : null}
+      {taskProgress ? <Text dimColor>{`${taskProgress}  `}</Text> : null}
+      {position ? <Text>{`${position} `}</Text> : null}
+      {capsule ? null : <Text color={accent}>{` ${hhmm(now)} `}</Text>}
+    </>
+  );
+
   return (
     <Box flexDirection="column" width={width} height={height - 1}>
       <Keys onKey={onKey} />
 
       <Box paddingX={1}>
         <Text color={accent} bold>Journal Partner</Text>
-        <Text>{`  ${view ? dayLabel(view.dateKey, date, now) : ''}`}</Text>
         <Spacer />
         <Text dimColor>? 帮助 · h ‹ 换天 › l</Text>
       </Box>
 
       {mode === 'help' ? (
         // Help borrows the compose and completion rows so it fits small terminals.
-        <Box borderStyle="round" borderColor="blue" paddingX={1} height={timelineRows + 6} overflow="hidden">
+        <Panel title="按键帮助" right="按任意键返回" width={width} height={timelineRows + 6} color="blue" bodyProps={{ flexDirection: 'row' }}>
           {width >= 100 ? (
             <>
               <HelpColumn title="浏览（NORMAL）" rows={HELP_BROWSE} accent={accent} />
@@ -906,7 +965,7 @@ export function App(props: AppProps): React.ReactElement {
               <HelpColumn title="写作（INSERT）" rows={helpWrite} accent={accent} />
             </>
           )}
-        </Box>
+        </Panel>
       ) : (
         <>
       {(() => {
@@ -920,7 +979,7 @@ export function App(props: AppProps): React.ReactElement {
             enabled={todoEnabled}
             accent={accent}
             stamp={stamp}
-            width={trayWidth}
+            width={wide ? trayWidth : width}
             height={wide ? timelineRows + 2 : trayHeight}
             showCompleted={showCompleted}
             expanded={todoExpanded}
@@ -928,8 +987,9 @@ export function App(props: AppProps): React.ReactElement {
           />
         ) : null;
         const timeline = (
-          <Box borderStyle="round" borderColor={mode === 'normal' && focus === 'timeline' ? accent : 'gray'} flexDirection="column" paddingX={1}
-            height={listRows + 2} flexGrow={wide ? 1 : 0} flexShrink={0} overflow="hidden">
+          <Panel title={view ? dayLabel(view.dateKey, date, now) : '时间线'} right={view ? (filter ? `过滤 ${entries.length}/${view.entries.length}` : `${entries.length} 条`) : ''}
+            width={wide ? width - trayWidth : width} height={listRows + 2}
+            color={mode === 'normal' && focus === 'timeline' ? accent : 'gray'}>
             {rows.length === 0 ? (
               <Text dimColor>{emptyText}</Text>
             ) : rows.map(row => (
@@ -945,15 +1005,15 @@ export function App(props: AppProps): React.ReactElement {
                 lines={row.lines}
               />
             ))}
-          </Box>
+          </Panel>
         );
         return wide
           ? <Box height={timelineRows + 2} flexShrink={0}>{timeline}{tray}</Box>
           : <>{tray}{timeline}</>;
       })()}
 
-      <Box borderStyle="round" borderColor={composeBorder} paddingX={1} height={composeHeight}
-        flexDirection={mode === 'insert' ? 'column' : 'row'} justifyContent={mode === 'insert' ? 'flex-end' : undefined} overflow="hidden">
+      <Panel title={composeTitle} width={width} height={composeHeight} color={composeBorder}
+        bodyProps={{ flexDirection: mode === 'insert' ? 'column' : 'row', justifyContent: mode === 'insert' ? 'flex-end' : undefined }}>
         {mode === 'confirm' && confirmTodo && currentTodo ? (
           <Text color="red" wrap="truncate-end">{`删除 TODO「${currentTodo.text.split('\n')[0]}」？按 y 确认，其他键取消`}</Text>
         ) : mode === 'confirm' && current ? (
@@ -990,7 +1050,7 @@ export function App(props: AppProps): React.ReactElement {
             ? <Text dimColor wrap="truncate-end">{`${prefix}${draft}`}</Text>
             : <Hint show text="按 i 写一条备忘，t 写一条待办，? 查看全部按键" />
         )}
-      </Box>
+      </Panel>
 
       <Box paddingX={2} height={1} overflow="hidden">
         {candidates.map((item, index) => (
@@ -1002,18 +1062,23 @@ export function App(props: AppProps): React.ReactElement {
         </>
       )}
 
-      <Box height={1}>
-        <Text backgroundColor={modeColor} color="black" bold>{` ${modeLabel} `}</Text>
-        <Box flexShrink={1}>
-          <Text wrap="truncate-middle">{` ${view ? view.relativePath : '…'}${view && !view.exists ? ' [新]' : ''}${props.dryRun ? ' [dry-run]' : ''}`}</Text>
+      {capsule ? (
+        // lualine-style: a rounded mode block, then a lifted strip with the details, closed by a round cap.
+        <Box height={1}>
+          <Text color={modeColor}>{CAP_LEFT}</Text>
+          <Text backgroundColor={modeColor} color="black" bold>{` ${modeLabel} `}</Text>
+          <Box flexGrow={1} backgroundColor={barColor}>
+            {statusBody}
+          </Box>
+          <Text backgroundColor={accent} color="black" bold>{` ${hhmm(now)} `}</Text>
+          <Text color={accent}>{CAP_RIGHT}</Text>
         </Box>
-        <Text dimColor wrap="truncate-end">{stats}</Text>
-        <Spacer />
-        {busy ? <Text color="yellow">{'… '}</Text> : null}
-        {message ? <Text color={toneColor[message.tone]} wrap="truncate-end">{`${message.text} `}</Text> : null}
-        <Text color={accent}>{` ${hhmm(now)} `}</Text>
-      </Box>
-
+      ) : (
+        <Box height={1}>
+          <Text backgroundColor={modeColor} color="black" bold>{` ${modeLabel} `}</Text>
+          {statusBody}
+        </Box>
+      )}
     </Box>
   );
 }

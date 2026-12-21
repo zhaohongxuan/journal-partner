@@ -22,6 +22,8 @@ export interface TuiConfig {
   jkEscape?: boolean;
   /** TODOs the tray shows before folding the rest behind "z 展开". */
   todoCollapsedRows?: number;
+  /** Status bar look: `capsule` (rounded, needs a Nerd Font) or `plain`. */
+  statusStyle?: 'capsule' | 'plain';
 }
 
 export interface CliConfig {
@@ -67,6 +69,7 @@ function parseTui(value: unknown): TuiConfig | undefined {
   if (jkEscape !== undefined) tui.jkEscape = jkEscape;
   const collapsed = asNumber(raw.todoCollapsedRows);
   if (collapsed !== undefined && collapsed >= 1) tui.todoCollapsedRows = Math.floor(collapsed);
+  if (raw.statusStyle === 'capsule' || raw.statusStyle === 'plain') tui.statusStyle = raw.statusStyle;
   return tui;
 }
 

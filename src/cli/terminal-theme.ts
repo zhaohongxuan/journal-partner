@@ -56,7 +56,7 @@ export function queryTerminalBackground(timeoutMs = 150): Promise<RGB | null> {
 
 export interface StampColors { fg: string; bg: string }
 /** `fg` is the timestamp text, `sel` the selected row tint; `bg` is unused by the TUI. */
-export interface RowColors { fg: string; bg: string; sel: string }
+export interface RowColors { fg: string; bg: string; sel: string; bar: string }
 
 /** Text keeps the accent color; the capsule is the accent tinted into the terminal background. */
 export function resolveStamp(
@@ -71,6 +71,8 @@ export function resolveStamp(
     fg,
     bg: mixHex(bgGuess, fg, isLight ? 0.12 : 0.16),
     sel: mixHex(bgGuess, fg, isLight ? 0.05 : 0.07),
+    // The status bar: a slightly lifted (dark terminal) or slightly dimmed (light terminal) strip of the background.
+    bar: isLight ? mixHex(bgGuess, '#000000', 0.07) : mixHex(bgGuess, '#ffffff', 0.10),
   };
 }
 

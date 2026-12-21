@@ -35,7 +35,7 @@ export function buildInitConfig(options: InitOptions): Record<string, unknown> {
   if (options.dailyFormat) config.dailyFormat = options.dailyFormat;
   config.quiet = false;
   config.color = true;
-  config.tui = { sortOrder: 'asc', todo: 'auto', todoMinColumns: 110, showCompleted: false, maxEntryRows: 8, vimInput: true, jkEscape: true, todoCollapsedRows: 5 };
+  config.tui = { sortOrder: 'asc', todo: 'auto', todoMinColumns: 110, showCompleted: false, maxEntryRows: 8, vimInput: true, jkEscape: true, todoCollapsedRows: 5, statusStyle: 'capsule' };
   return config;
 }
 
