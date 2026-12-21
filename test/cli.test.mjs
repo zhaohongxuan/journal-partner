@@ -112,6 +112,105 @@ test('CLI config heading overrides the plugin setting', () => {
   assert.match(note, /- 07:00 旧条目\n- 07:30 新条目/);
 });
 
+/** A plain folder (no .obsidian) plus an isolated config.json. */
+function makePlainJournal(config = {}) {
+  const root = mkdtempSync(path.join(tmpdir(), 'jp-plain-'));
+  created.push(root);
+  const configFile = path.join(tmpdir(), `jp-plain-config-${process.pid}-${Math.random().toString(36).slice(2)}.json`);
+  created.push(configFile);
+  writeFileSync(configFile, JSON.stringify(config));
+  return { root, env: { JP_CONFIG: configFile }, configFile };
+}
+
+test('works in a plain folder without .obsidian', () => {
+  const { root, env } = makePlainJournal();
+  const output = run(root, ['--at', '09:15', '没有 Obsidian 也能写'], { env });
+  assert.match(output, /✓ 09:15/);
+  assert.equal(existsSync(path.join(root, '.obsidian')), false, 'no .obsidian folder is created');
+  assert.match(readFileSync(path.join(root, `${localDate()}.md`), 'utf8'), /## Journal\n- 09:15 没有 Obsidian 也能写/);
+  assert.match(run(root, ['doctor'], { env }), /obsidian:\s+未使用/);
+});
+
+test('config.json dailyFolder/dailyFormat and journal block replace the Obsidian settings', () => {
+  const { root, env } = makePlainJournal({
+    dailyFolder: '日记',
+    dailyFormat: 'YYYY/MM-DD',
+    heading: '日志',
+    headingLevel: 3,
+    journal: { timestampFormat: 'HH.mm', todoStartHeading: '## 计划' },
+  });
+  run(root, ['--at', '08.30', '早起'], { env });
+  const note = path.join(root, '日记', localDate().slice(0, 4), `${localDate().slice(5)}.md`);
+  assert.match(readFileSync(note, 'utf8'), /### 日志\n- 08.30 早起/);
+  const doctor = run(root, ['doctor'], { env });
+  assert.match(doctor, /timestamp:\s+HH\.mm/);
+});
+
+test('settings layers: plugin data.json < vault .journal-partner.json < config.json journal', () => {
+  const vault = makeVault({ heading: 'FromPlugin' });
+  const { env, configFile } = makePlainJournal({ journal: { timestampFormat: 'HH:mm:ss' } });
+  assert.match(run(vault, ['doctor'], { env }), /heading:\s+## FromPlugin/);
+  assert.match(run(vault, ['doctor'], { env }), /timestamp:\s+HH:mm:ss/, 'config.json journal wins over plugin');
+  writeFileSync(path.join(vault, '.journal-partner.json'), JSON.stringify({ targetHeading: 'FromVaultFile', timestampFormat: 'H:mm' }));
+  const doctor = run(vault, ['doctor'], { env });
+  assert.match(doctor, /heading:\s+## FromVaultFile/, 'vault file wins over plugin data.json');
+  assert.match(doctor, /timestamp:\s+HH:mm:ss/, 'config.json still wins over the vault file');
+  writeFileSync(configFile, JSON.stringify({ heading: '最终', journal: { targetHeading: 'ignored-by-heading' } }));
+  assert.match(run(vault, ['doctor'], { env }), /heading:\s+## 最终/, 'top-level heading is the last word');
+});
+
+test('a malformed settings file falls back to the next layer instead of failing', () => {
+  const { root, env } = makePlainJournal();
+  writeFileSync(path.join(root, '.journal-partner.json'), '{ not json');
+  assert.match(run(root, ['doctor'], { env }), /heading:\s+## Journal/);
+});
+
+test('a missing vault folder is reported clearly', () => {
+  const { root, env } = makePlainJournal();
+  assert.throws(() => run(path.join(root, 'nope'), ['doctor'], { env }), /日记目录不存在/);
+});
+
+test('jp init --vault creates the folder and a config that works immediately; it never overwrites', () => {
+  const { root, env, configFile } = makePlainJournal();
+  rmSync(configFile);
+  const journal = path.join(root, 'my-journal');
+  const out = run(journal, ['init', '--folder', '日记', '--format', 'YYYY-MM-DD', '--heading', 'Log', '--level', '1'], { env });
+  assert.match(out, /已创建日记目录/);
+  assert.equal(existsSync(journal), true);
+  const written = JSON.parse(readFileSync(configFile, 'utf8'));
+  assert.equal(written.vault, journal);
+  assert.equal(written.dailyFolder, '日记');
+  assert.equal(written.heading, 'Log');
+  assert.equal(written.headingLevel, 1);
+  run(journal, ['--at', '10:00', '第一条'], { env });
+  assert.match(readFileSync(path.join(journal, '日记', `${localDate()}.md`), 'utf8'), /# Log\n- 10:00 第一条/);
+  const before = readFileSync(configFile, 'utf8');
+  assert.match(run(journal, ['init', '--heading', 'Other'], { env }), /配置已存在/);
+  assert.equal(readFileSync(configFile, 'utf8'), before);
+});
+
+test('jp init in an Obsidian vault leaves the daily-note folder to Obsidian', () => {
+  const vault = makeVault();
+  const { env, configFile } = makePlainJournal();
+  rmSync(configFile);
+  run(vault, ['init'], { env });
+  const written = JSON.parse(readFileSync(configFile, 'utf8'));
+  assert.equal('dailyFolder' in written, false);
+  assert.equal('dailyFormat' in written, false);
+});
+
+test('jp init writes a tui block; invalid tui values are ignored without breaking the CLI', () => {
+  const vault = makeVault();
+  const config = path.join(tmpdir(), `jp-init-${process.pid}-${Date.now()}.json`);
+  created.push(config);
+  run(vault, ['init'], { env: { JP_CONFIG: config } });
+  const written = JSON.parse(readFileSync(config, 'utf8'));
+  assert.deepEqual(written.tui, { sortOrder: 'asc', todo: 'auto', todoMinColumns: 110, showCompleted: false, maxEntryRows: 8, vimInput: true, jkEscape: true, todoCollapsedRows: 5 });
+  writeFileSync(config, JSON.stringify({ tui: { sortOrder: 'sideways', todo: 7, maxEntryRows: -3 } }));
+  const output = run(vault, ['--at', '10:00', '仍然可用'], { env: { JP_CONFIG: config } });
+  assert.match(output, /✓ 10:00/);
+});
+
 test('tags lists historical hashtags ranked by frequency', () => {
   const vault = makeVault();
   writeFileSync(path.join(vault, 'a.md'), '#log/code #log/life #log/code\n');

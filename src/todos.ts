@@ -1,7 +1,8 @@
 /** Pure parsing and guarded checkbox updates for the planning task list. */
-import { parseJournalEntries } from './section';
-import type { JournalPartnerSettings } from './section';
-import { getTimestampPattern } from './time-format';
+// Import the zero-dependency core directly so the terminal client can bundle this without CodeMirror.
+import { parseJournalEntries } from './core/section';
+import type { JournalPartnerSettings } from './core/section';
+import { getTimestampPattern } from './core/time-format';
 
 export interface DailyTodo extends PlanningTodo {
   source: 'planning' | 'journal';

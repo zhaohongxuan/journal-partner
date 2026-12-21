@@ -5,8 +5,7 @@
  * Design goal: writing one journal entry from a terminal must be cheaper than
  * opening Obsidian. `jp "text"` is the default path; everything else is opt-in.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
+import { readFileSync } from 'node:fs';
 import {
   appendToJournalSection, buildEntryLine, buildTaskLine, extractTags,
   findSection, generateTimestamp, normalizeTag, parseJournalEntries,
@@ -14,7 +13,7 @@ import {
 } from '../core/section';
 import { getTimestampFormats, getTimestampPattern } from '../core/time-format';
 import {
-  configPath, loadCliConfig, loadJournalSettings, resolveVault,
+  configPath, isObsidianVault, loadCliConfig, loadJournalSettings, resolveVault,
   type CliConfig,
 } from './config';
 import { addDays, dailyNotePath, parseDate } from './vault';
@@ -22,7 +21,9 @@ import { commit, readSnapshot } from './write';
 import { buildObsidianUrl, openUrl } from './obsidian';
 import { editText } from './editor';
 import { createFileStore, historicalTags } from './journal-store';
+import { runInit } from './init';
 import { runTui } from './tui/run';
+import { queryTerminalBackground, resolveStamp } from './terminal-theme';
 import { printCapture, printEntries, printError, useColor } from './output';
 
 const COMMANDS = new Set(['today', 'list', 'tags', 'doctor', 'init', 'completion', 'help']);
@@ -42,6 +43,10 @@ interface Args {
   editor: boolean;
   interactive: boolean;
   viaObsidian: boolean;
+  folder?: string;
+  format?: string;
+  heading?: string;
+  level?: number;
   command?: string;
   help: boolean;
   version: boolean;
@@ -72,6 +77,15 @@ function parseArgs(argv: string[]): Args {
         case '-d': case '--date': args.date = value(); break;
         case '-g': case '--tag': args.tags.push(value()); break;
         case '--vault': args.vault = value(); break;
+        case '--folder': args.folder = value(); break;
+        case '--format': args.format = value(); break;
+        case '--heading': args.heading = value(); break;
+        case '--level': {
+          const level = Number(value());
+          if (!Number.isInteger(level) || level < 1 || level > 6) throw new Error('--level 必须是 1-6 的整数');
+          args.level = level;
+          break;
+        }
         case '-n': case '--limit': {
           const parsed = Number(value());
           if (!Number.isInteger(parsed) || parsed < 1) throw new Error(`--limit 必须是正整数：${value()}`);
@@ -119,7 +133,9 @@ function printHelp(): void {
   jp list [-n 10]              最近 N 天的记录
   jp tags [--json]             历史标签（按频率排序，可接 fzf 选标签）
   jp doctor                    显示解析后的 vault / 配置 / 日记路径
-  jp init                      生成配置模板（已存在则不覆盖）
+  jp init                      交互式生成配置并创建日记目录（Obsidian 不是必需的；已存在则不覆盖）
+  jp init --vault ~/Journal [--folder 日记] [--format YYYY-MM-DD] [--heading Journal] [--level 2]
+                               不提问，直接按参数生成
 
 参数:
   -x, --task          写成任务
@@ -143,30 +159,13 @@ function printHelp(): void {
 
 function printCompletion(shell?: string): void {
   const completions: Record<string, string> = {
-    bash: `_jp() { COMPREPLY=( $(compgen -W "today list tags doctor init completion help --task --at --date --tag --vault --limit --quiet --json --dry-run --no-color --editor --help" -- "\${COMP_WORDS[COMP_CWORD]}") ); }\ncomplete -F _jp jp\n`,
-    zsh: `#compdef jp\n_arguments '1: :((today list tags doctor init completion help))' '*::arg:->args' '--task' '--at[HH:MM]' '--date[YYYY-MM-DD]' '--tag[tag]' '--vault[path]' '--limit[n]' '--quiet' '--json' '--dry-run' '--no-color' '--editor'\n`,
+    bash: `_jp() { COMPREPLY=( $(compgen -W "today list tags doctor init completion help --task --at --date --tag --vault --folder --format --heading --level --limit --quiet --json --dry-run --no-color --editor --help" -- "\${COMP_WORDS[COMP_CWORD]}") ); }\ncomplete -F _jp jp\n`,
+    zsh: `#compdef jp\n_arguments '1: :((today list tags doctor init completion help))' '*::arg:->args' '--task' '--at[HH:MM]' '--date[YYYY-MM-DD]' '--tag[tag]' '--vault[path]' '--folder[dir]' '--format[fmt]' '--heading[text]' '--level[1-6]' '--limit[n]' '--quiet' '--json' '--dry-run' '--no-color' '--editor'\n`,
     fish: `complete -c jp -f\ncomplete -c jp -n '__fish_use_subcommand' -a 'today list tags doctor init completion help'\ncomplete -c jp -s x -l task\ncomplete -c jp -s t -l at -a 'HH:MM'\ncomplete -c jp -s d -l date -a 'YYYY-MM-DD'\ncomplete -c jp -s g -l tag -a '(jp tags)'\ncomplete -c jp -l vault -a '(__fish_complete_directories)'\ncomplete -c jp -l json -l quiet -l dry-run -l no-color\n`,
   };
   const script = shell ? completions[shell] : undefined;
   if (!script) throw new Error(`不支持的 shell：${shell || '(空)'}（可选 bash / zsh / fish）`);
   process.stdout.write(script);
-}
-
-function initConfig(): void {
-  const file = configPath();
-  if (existsSync(file)) {
-    process.stdout.write(`配置已存在：${file}\n`);
-    return;
-  }
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify({
-    vault: '',
-    heading: 'Journal',
-    headingLevel: 2,
-    quiet: false,
-    color: true,
-  }, null, 2) + '\n', 'utf8');
-  process.stdout.write(`已创建配置模板：${file}\n请填入 vault 绝对路径。\n`);
 }
 
 function timestampFor(args: Args, settings: ReturnType<typeof loadJournalSettings>, now: Date): string {
@@ -201,7 +200,13 @@ async function main(): Promise<void> {
     process.stdout.write(`jp ${process.env.JP_VERSION || '0.0.0-dev'} (journal-partner terminal client)\n`);
     return;
   }
-  if (args.command === 'init') { initConfig(); return; }
+  if (args.command === 'init') {
+    await runInit({
+      vault: args.vault, dailyFolder: args.folder, dailyFormat: args.format,
+      heading: args.heading, headingLevel: args.level,
+    });
+    return;
+  }
   if (args.command === 'completion') { printCompletion(args.text[0]); return; }
 
   const vault = resolveVault(args.vault);
@@ -215,6 +220,7 @@ async function main(): Promise<void> {
       `config:     ${configPath()}`,
       `heading:    ${settings.headingLevel === 1 ? '#' : '#'.repeat(settings.headingLevel)} ${settings.targetHeading}`,
       `timestamp:  ${settings.timestampFormat} / ${settings.timestampPattern}`,
+      `obsidian:   ${isObsidianVault(vault) ? '检测到 .obsidian（日记路径、插件设置会被读取）' : '未使用（纯 Markdown 目录）'}`,
       `today note: ${dailyNotePath(vault, now, config)}`,
     ].join('\n') + '\n');
     return;
@@ -272,6 +278,12 @@ async function main(): Promise<void> {
       store: createFileStore({ vault, config, settings, dryRun: args.dryRun, viaObsidian: args.viaObsidian }),
       date,
       accent: settings.timestampColorDark || settings.timestampColor,
+      stamp: resolveStamp(
+        await queryTerminalBackground(),
+        { fg: settings.timestampColor, bg: settings.timestampBgColor },
+        { fg: settings.timestampColorDark, bg: settings.timestampBgColorDark },
+      ),
+      ui: config.tui,
       draft: draft ? `${draft} ` : '',
       task,
       startInInsert: args.interactive || Boolean(draft) || task,

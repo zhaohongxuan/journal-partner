@@ -80,11 +80,6 @@ export function acceptTag(draft: string, tag: string): string {
   return draft.replace(TOKEN_RE, (_m, lead: string) => `${lead}${tag} `);
 }
 
-/** Drop the last whitespace-delimited word (Ctrl+W). */
-export function deleteLastWord(draft: string): string {
-  return draft.replace(/\S+\s*$/u, '');
-}
-
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
 /** `2026-12-20 周日 · 今天` style label relative to `today`. */

@@ -135,6 +135,8 @@ obsidian://journal-partner?text=<URL编码内容>&audio=<vault相对路径>
 
 不想为了记一句话而打开 Obsidian？命令行版直接写进同一份 Daily Note，插件里马上就能看到。它和插件共用同一套解析逻辑，时间戳、待办、标签格式完全一致。
 
+**没有 Obsidian 也能用**：日记就是普通的 Markdown 文件，`jp` 只需要一个文件夹，不需要安装或运行 Obsidian（见下文「不使用 Obsidian」）。
+
 它有两种用法：
 
 - **TUI**：输入 `jp` 打开一个 neovim 风格的全屏界面，浏览当天时间线，写记录、完成待办、编辑、删除都在里面完成。
@@ -153,25 +155,104 @@ npm install -g journal-partner
 ### 配置
 
 ```bash
-jp init      # 生成 ~/.config/journal-partner/config.json
+jp init
 ```
 
-把 `vault` 改成你的 Obsidian 库根目录（包含 `.obsidian` 的那个文件夹），然后检查：
+`jp init` 会问你日记放在哪个目录、日记文件名格式、记录所在的标题，然后生成 `~/.config/journal-partner/config.json` 并创建日记目录。想跳过提问，直接给参数：
+
+```bash
+jp init --vault ~/Journal --folder 日记 --format YYYY-MM-DD --heading Journal --level 2
+```
+
+如果你的日记在 Obsidian vault 里，把 `vault` 指向库根目录（包含 `.obsidian` 的那个文件夹）。这时日记的文件夹和文件名格式会沿用 Obsidian「日记」核心插件的设置，向导不会再问。
+
+用 `jp doctor` 检查：
 
 ```bash
 jp doctor
 # vault:      /Users/you/Documents/MyVault
+# config:     /Users/you/.config/journal-partner/config.json
 # heading:    ## Journal
 # timestamp:  HH:mm / \d{2}:\d{2}
+# obsidian:   检测到 .obsidian（日记路径、插件设置会被读取）
 # today note: /Users/you/Documents/MyVault/Journal/2026/12/2026-12-20.md
 ```
 
-`today note` 指向你今天的日记，就说明配置正确。大部分设置会自动读取，不用重复配置：
+`today note` 指向你今天的日记，就说明配置正确。临时换一个目录可以用 `--vault 路径` 或环境变量 `JP_VAULT`。
 
-- 日记的文件夹和文件名格式来自 Obsidian「日记」核心插件的设置
-- 目标标题、时间戳格式、颜色、排序来自本插件的设置
+#### 不使用 Obsidian
 
-临时换一个库可以用 `--vault 路径` 或环境变量 `JP_VAULT`。
+`vault` 可以是任意一个已存在的文件夹，里面不需要 `.obsidian`。每天一个 Markdown 文件，记录写在指定标题下面：
+
+```markdown
+## Planning
+- [ ] 写周报
+
+## Journal
+- 09:15 想到一件事 #idea
+- [ ] 10:20 回邮件
+```
+
+日记路径和格式由 `config.json` 决定：
+
+```json
+{
+  "vault": "/Users/you/Journal",
+  "dailyFolder": "日记",
+  "dailyFormat": "YYYY/MM-DD",
+  "heading": "Journal",
+  "headingLevel": 2
+}
+```
+
+`dailyFormat` 支持 `YYYY`、`MM`、`DD`、`ddd`、`ww` 等常用写法，不含 `.md`；留空 `dailyFolder` 就直接放在 `vault` 根目录。
+
+时间戳格式、颜色、TODO 标题这类原来由插件设置决定的选项，可以写在 `config.json` 的 `journal` 段，或者放在日记目录根部的 `.journal-partner.json` 里（键名和插件的 `data.json` 相同）：
+
+```json
+{
+  "journal": {
+    "timestampFormat": "HH:mm",
+    "todoStartHeading": "## Planning",
+    "todoEndHeading": "## Journal",
+    "todoIncludeTimelineTasks": false
+  }
+}
+```
+
+设置按下面的顺序叠加，后面的覆盖前面的：默认值，然后 Obsidian 插件的 `data.json`（如果有），然后 `.journal-partner.json`，然后 `config.json` 的 `journal`，最后是 `config.json` 里的 `heading` 和 `headingLevel`。文件损坏时会跳过那一层。
+
+不使用 Obsidian 时，`--via obsidian` 不可用；侧边栏、统计、分享卡片等是插件的界面，也不在命令行版里。
+
+TUI 的显示偏好单独放在 `config.json` 的 `tui` 段，不受插件设置影响，所有字段都可省略：
+
+```json
+{
+  "tui": {
+    "sortOrder": "asc",
+    "todo": "auto",
+    "todoMinColumns": 110,
+    "showCompleted": false,
+    "maxEntryRows": 8,
+    "vimInput": true,
+    "jkEscape": true,
+    "todoCollapsedRows": 5
+  }
+}
+```
+
+| 字段 | 取值 | 说明 |
+| --- | --- | --- |
+| `sortOrder` | `asc`（默认）/ `desc` | `asc` 旧的在上、最新在底部；`desc` 最新在顶部。光标始终从最新一条开始，按 `s` 可临时切换 |
+| `todo` | `auto`（默认）/ `right` / `top` / `off` | 今日 TODO 面板位置：`auto` 宽屏在右、窄屏在上，`right`、`top` 固定位置，`off` 隐藏 |
+| `todoMinColumns` | 数字，默认 110 | `auto` 时终端不少于这个列数才放到右侧 |
+| `showCompleted` | `true` / `false` | TODO 面板是否显示已完成；省略时跟随插件的「显示已完成」设置，按 `c` 可临时切换 |
+| `maxEntryRows` | 正整数，默认 8 | 单条记录最多占几行，超出截断 |
+| `vimInput` | `true`（默认）/ `false` | 底部输入框的 vim 模式，见下文「输入框的 vim 模式」；关掉后 `Esc` 一次就回到浏览 |
+| `todoCollapsedRows` | 正整数，默认 5 | 今日 TODO 面板折叠时最多显示几条，多出来的会提示「还有 N 条」，在 TODO 里按 `z` 或 `Enter` 展开 / 收起 |
+| `jkEscape` | `true`（默认）/ `false` | 插入状态下快速连按 `jk` 等于 `Esc`，进入 CMD；只在 `vimInput` 开启时有效 |
+
+无效的值会被忽略并使用默认值。
 
 ### 使用 TUI
 
@@ -180,7 +261,7 @@ jp           # 打开完整界面
 jp -i        # 快速记录：直接进入输入，保存一条后自动退出
 ```
 
-界面从上到下依次是：当天时间线、输入框、标签补全行、状态栏（模式 / 日记路径 / 条数 / 待办进度 / 时间）和按键提示。
+界面从上到下依次是：当天时间线、输入框、标签补全行、状态栏（模式 / 日记路径 / 条数 / 待办进度 / 时间）。顶部右侧提示 `? 帮助`，按 `?` 查看全部按键。
 
 它像 vim 一样分模式：打开时处于**浏览模式（NORMAL）**，按 `i` 进入**写作模式（INSERT）**，按 `Esc` 返回。几个常见操作：
 
@@ -200,10 +281,39 @@ jp -i        # 快速记录：直接进入输入，保存一条后自动退出
 | `h` `l` `←` `→` | 前一天 / 后一天 | 输入 `#` · `Tab` `↑` `↓` | 补全历史标签（按频率排序） |
 | `.` | 回到今天 | `Ctrl+T` | 切换备忘 / 待办 |
 | `x` `空格` | 完成 / 取消完成待办 | `Ctrl+E` | 用 `$EDITOR` 写多行 |
-| `e` / `E` | 编辑 / 在 `$EDITOR` 编辑 | `Ctrl+W` / `Ctrl+U` | 删除上一个词 / 清空 |
-| `d` | 删除（按 `y` 确认） | `Esc` | 回到浏览（保留草稿） |
+| `e` / `E` | 编辑 / 在 `$EDITOR` 编辑 | `Esc` | 回到浏览（保留草稿） |
+| `d` | 删除（按 `y` 确认） | | |
 | `/` · `Esc` | 过滤 / 清除过滤 | | |
 | `s` / `r` / `q` | 切换排序 / 刷新 / 退出 | | |
+
+**在输入框里移动光标**（写作、编辑和过滤时都一样）：
+
+| 按键 | 作用 |
+|---|---|
+| `←` `→` | 左右移动一个字符（emoji 算一个字符） |
+| `Home` · `Ctrl+A` | 跳到行首 |
+| `End` | 跳到行尾（`Ctrl+E` 留给 `$EDITOR`，所以行尾用 `End`；Mac 键盘上通常是 `Fn+→`） |
+| `Alt+←` `Alt+→` · `Ctrl+←` `Ctrl+→` | 按词移动，中文会按词语切分 |
+| `Ctrl+W` | 删除光标前的一个词（以空格分隔） |
+| `Ctrl+K` · `Ctrl+U` | 删到行尾 · 删到行首（光标在末尾时 `Ctrl+U` 等于清空） |
+| `Ctrl+D` · `Alt+Backspace` | 删除光标后的一个字符 · 删除光标前的一个词 |
+
+**输入框的 vim 模式**（默认开启，`tui.vimInput` 设为 `false` 关闭）：底部输入框（写作、编辑，不含过滤框）像 vim 一样分两种状态。打字时是插入状态；按 `Esc` 进入 **CMD**（状态栏显示 `CMD`，输入框边框变黄），此时按键是命令，不会输入字符；再按一次 `Esc` 才回到浏览模式，草稿保留。在 CMD 里按 `Enter` 直接保存，保存后自动回到插入状态，方便连续记。
+
+**`jk` 代替 `Esc`**：在插入状态下，`j` 照常输入，如果 300 毫秒内紧接着按 `k`，就会删掉刚输入的 `j` 并进入 CMD，和 vim 里常见的 `inoremap jk <Esc>` 一样。间隔超过 300 毫秒就当普通文字，所以想输入 `jk` 本身时，慢一点打即可。不想要这个行为，把 `tui.jkEscape` 设成 `false`。过滤框里不生效。
+
+| 类别 | 按键 |
+|---|---|
+| 移动 | `h` `l` `←` `→` 左右 · `w` `b` `e` 按词 · `0` `^` 行首 · `$` 行尾 |
+| 删除 | `x` 删光标处 · `X` 删光标前 · `D` 删到行尾 · `dd` 清空整行 · `dw` `db` `de` `d$` `d0` 按范围删 |
+| 修改 | `cw` `cc` `C` `s` `S` 删除后进入插入 · `r` + 字符 替换一个字符 |
+| 复制粘贴 | `yy` `yw` `ye` `y$` 复制到寄存器 · `p` `P` 粘贴（删除的内容也会进寄存器） |
+| 进入插入 | `i` 光标前 · `a` 光标后 · `I` 行首 · `A` 行尾 |
+| 撤销 | `u`（按一次撤销一次删除/修改，或一整段插入） |
+
+不支持数字前缀（如 `3w`）和可视模式。`Ctrl+E`（`$EDITOR`）、`Ctrl+T`（备忘/待办）在两种状态下都可用。
+
+macOS 的终端里，`Alt` 就是 `Option`。Terminal.app 需要在「设置 → 描述文件 → 键盘」里勾选「将 Option 键用作 Meta 键」；iTerm2 在「Profiles → Keys」里把 Left Option 设为 `Esc+`。
 
 Obsidian 开着也可以放心用：在 Obsidian 里改了当天日记，TUI 会在约 1 秒内自动刷新。
 
