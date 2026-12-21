@@ -118,7 +118,9 @@
   display: inline-block;
 
   color: var(--jp-ts-color, #7c3aed);
-  background: var(--jp-ts-bg, #ede9fe);
+  /* Light translucent capsule: the configured bg tinted at 55% over the
+     current theme background, so it stays soft in both light and dark. */
+  background: color-mix(in srgb, var(--jp-ts-bg, #ede9fe) 55%, transparent);
 
   /* Monospace keeps time digits aligned */
   font-family: var(
@@ -143,10 +145,8 @@
   vertical-align: middle;
   white-space: nowrap;
 
-  /* Subtle depth */
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.07),
-    inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+  /* Soft hairline outline in the text color instead of a drop shadow */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jp-ts-color, #7c3aed) 18%, transparent);
 
   /* Smooth color transitions when settings change */
   transition:
@@ -156,9 +156,7 @@
 
 /* ── Dark theme ──────────────────────────────────────────────────────────── */
 .theme-dark .jp-timestamp {
-  box-shadow:
-    0 1px 4px rgba(0, 0, 0, 0.35),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jp-ts-color, #a78bfa) 22%, transparent);
 }
 
 /*

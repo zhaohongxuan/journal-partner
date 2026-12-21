@@ -13,6 +13,9 @@ import {
   type JournalEntry, type JournalPartnerSettings,
 } from '../core/section';
 import { getTimestampPattern } from '../core/time-format';
+import {
+  addPlanningTodo, deleteDailyTodo, parseDailyTodos, setDailyTodoCompleted, setDailyTodoText, type DailyTodo,
+} from '../todos';
 import type { CliConfig } from './config';
 import { buildObsidianUrl, openUrl } from './obsidian';
 import { dailyNotePath, formatDateKey } from './vault';
@@ -30,6 +33,8 @@ export interface DayView {
   relativePath: string;
   exists: boolean;
   entries: JournalEntry[];
+  /** Today's TODO tray: `## Planning` tasks (plus timeline tasks when enabled). Empty when the TODO module is off. */
+  todos: DailyTodo[];
 }
 
 /** The entry changed on disk between display and mutation. */
@@ -48,6 +53,12 @@ export interface JournalStore {
   setCompleted(view: DayView, entry: EntryRef, completed: boolean): Promise<void>;
   edit(view: DayView, entry: EntryRef, text: string): Promise<void>;
   remove(view: DayView, entry: EntryRef): Promise<void>;
+  /** Add an open task under the planning heading (created if missing). */
+  addTodo(date: Date, text: string): Promise<void>;
+  setTodoCompleted(view: DayView, todo: DailyTodo, completed: boolean): Promise<void>;
+  /** Replace a TODO's text (single line), keeping its checkbox and timestamp. */
+  editTodo(view: DayView, todo: DailyTodo, text: string): Promise<void>;
+  removeTodo(view: DayView, todo: DailyTodo): Promise<void>;
   tags(): Promise<TagCount[]>;
   /** Call `onChange` when the file's mtime changes; returns an unsubscribe. */
   watch(filePath: string, onChange: () => void): () => void;
@@ -134,6 +145,19 @@ export function createFileStore(options: FileStoreOptions): JournalStore {
     if (!options.dryRun) await commit(view.filePath, next, snapshot.mtimeMs);
   };
 
+  /** The todos.ts helpers re-validate the task against a fresh parse and throw when it moved or changed. */
+  const mutateTodo = async (view: DayView, change: (content: string) => string): Promise<void> => {
+    const snapshot = await readSnapshot(view.filePath);
+    let next: string;
+    try {
+      next = change(snapshot.content);
+    } catch {
+      throw new StaleEntryError();
+    }
+    if (next === snapshot.content) return;
+    if (!options.dryRun) await commit(view.filePath, next, snapshot.mtimeMs);
+  };
+
   return {
     settings,
 
@@ -147,6 +171,7 @@ export function createFileStore(options: FileStoreOptions): JournalStore {
         relativePath: path.relative(vault, filePath),
         exists: snapshot.mtimeMs !== null,
         entries: entriesOf(snapshot.content),
+        todos: settings.todoEnabled ? parseDailyTodos(snapshot.content, settings) : [],
       };
     },
 
@@ -180,6 +205,25 @@ export function createFileStore(options: FileStoreOptions): JournalStore {
     remove(view, entry) {
       return mutateEntry(view, entry,
         content => deleteEntryFromSection(content, settings, entry.lineIndex));
+    },
+
+    async addTodo(date, text) {
+      const filePath = dailyNotePath(vault, date, config);
+      const snapshot = await readSnapshot(filePath);
+      const next = addPlanningTodo(snapshot.content, text, settings.todoStartHeading, settings.todoEndHeading);
+      if (!options.dryRun) await commit(filePath, next, snapshot.mtimeMs);
+    },
+
+    setTodoCompleted(view, todo, completed) {
+      return mutateTodo(view, content => setDailyTodoCompleted(content, todo, completed, settings));
+    },
+
+    editTodo(view, todo, text) {
+      return mutateTodo(view, content => setDailyTodoText(content, todo, text, settings));
+    },
+
+    removeTodo(view, todo) {
+      return mutateTodo(view, content => deleteDailyTodo(content, todo, settings));
     },
 
     tags() {

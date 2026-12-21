@@ -56,7 +56,6 @@
     "eslint-plugin-obsidianmd": "^0.4.1",
     "ink": "^8.0.0",
     "ink-testing-library": "^4.0.0",
-    "ink-text-input": "^6.0.0",
     "obsidian": "latest",
     "obsidian-daily-notes-interface": "^0.9.5",
     "react": "^19.3.1",

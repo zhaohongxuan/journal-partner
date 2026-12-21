@@ -6,31 +6,33 @@ const IMAGE_RE = /\.(png|jpe?g|gif|webp|svg|bmp|heic|avif)$/i;
 
 /**
  * Shorten Markdown that is noise in a one-line timeline: embeds become
- * `[图片]` / `[录音]`, wiki links show their alias, external images drop the URL.
+ * `[图片]` / `[录音]`, external images drop the URL. Wiki links keep their `[[ ]]` so they still
+ * read as links (an aliased `[[note|alias]]` shows the alias), and the TUI colors them blue.
  */
 export function displayText(text: string): string {
   return text
     .replace(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g, (_m, target: string) =>
       AUDIO_RE.test(target.trim()) ? '[录音]' : IMAGE_RE.test(target.trim()) ? '[图片]' : `[${target.trim()}]`)
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '[图片]')
-    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
-    .replace(/\[\[([^\]]+)\]\]/g, '$1')
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '[[$2]]')
     .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1');
 }
 
-export interface Segment { text: string; tag: boolean }
+export interface Segment { text: string; tag: boolean; /** A `[[wiki link]]`. */ link?: boolean }
 
-/** Split text into plain / hashtag segments for coloring. */
+/** Split text into plain / hashtag / wiki-link segments for coloring. */
 export function splitTags(text: string): Segment[] {
   const out: Segment[] = [];
-  const re = /(^|\s)(#[\p{L}\p{N}_/-]+)/gu;
+  const re = /\[\[[^\]\n]+\]\]|(^|\s)(#[\p{L}\p{N}_/-]+)/gu;
   let last = 0;
   let match: RegExpExecArray | null;
   while ((match = re.exec(text)) !== null) {
-    const start = match.index + match[1].length;
+    const isLink = match[0].startsWith('[[');
+    const start = isLink ? match.index : match.index + match[1].length;
+    const piece = isLink ? match[0] : match[2];
     if (start > last) out.push({ text: text.slice(last, start), tag: false });
-    out.push({ text: match[2], tag: true });
-    last = start + match[2].length;
+    out.push(isLink ? { text: piece, tag: false, link: true } : { text: piece, tag: true });
+    last = start + piece.length;
   }
   if (last < text.length) out.push({ text: text.slice(last), tag: false });
   return out;
@@ -78,11 +80,6 @@ export function tagCandidates(draft: string, tags: readonly TagCount[], limit = 
 /** Replace the trailing tag token with `tag` followed by a space. */
 export function acceptTag(draft: string, tag: string): string {
   return draft.replace(TOKEN_RE, (_m, lead: string) => `${lead}${tag} `);
-}
-
-/** Drop the last whitespace-delimited word (Ctrl+W). */
-export function deleteLastWord(draft: string): string {
-  return draft.replace(/\S+\s*$/u, '');
 }
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
