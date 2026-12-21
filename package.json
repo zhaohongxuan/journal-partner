@@ -1,12 +1,13 @@
 {
   "name": "journal-partner",
-  "version": "2.34.0",
-  "description": "Obsidian plugin – Journal timestamp highlighter",
-  "main": "dist/main.js",
+  "version": "2.35.0",
+  "description": "Journal Partner – Obsidian plugin and terminal CLI for timestamped journal entries",
   "bin": {
-    "j": "dist/cli.mjs",
     "jp": "dist/cli.mjs"
   },
+  "files": [
+    "dist/cli.mjs"
+  ],
   "engines": {
     "node": ">=22"
   },
@@ -14,6 +15,7 @@
     "dev": "esbuild src/main.ts --bundle --external:obsidian --external:electron --external:@codemirror/* --external:@lezer/* --external:builtin-modules --format=cjs --target=es2018 --sourcemap=inline --log-level=info --watch --outfile=dist/main.js",
     "build": "tsc -noEmit -skipLibCheck && esbuild src/main.ts --bundle --external:obsidian --external:electron --external:@codemirror/* --external:@lezer/* --external:builtin-modules --format=cjs --target=es2018 --sourcemap --tree-shaking --outfile=dist/main.js && npm run build:cli",
     "build:cli": "node scripts/build-cli.mjs",
+    "prepack": "npm run build:cli",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test": "node --test test/*.test.mjs",
@@ -22,10 +24,26 @@
   "keywords": [
     "obsidian",
     "journal",
-    "timestamp"
+    "timestamp",
+    "cli",
+    "tui",
+    "terminal",
+    "notes"
   ],
   "author": "hankzhao",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zhaohongxuan/journal-partner.git"
+  },
+  "homepage": "https://github.com/zhaohongxuan/journal-partner#readme",
+  "bugs": {
+    "url": "https://github.com/zhaohongxuan/journal-partner/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "devDependencies": {
     "@codemirror/state": "^6.4.1",
     "@codemirror/view": "^6.26.3",
@@ -40,12 +58,10 @@
     "ink-testing-library": "^4.0.0",
     "ink-text-input": "^6.0.0",
     "obsidian": "latest",
+    "obsidian-daily-notes-interface": "^0.9.5",
     "react": "^19.3.1",
     "tslib": "^2.6.2",
     "typescript": "^5.5.3",
     "typescript-eslint": "^8.63.0"
-  },
-  "dependencies": {
-    "obsidian-daily-notes-interface": "^0.9.5"
   }
 }

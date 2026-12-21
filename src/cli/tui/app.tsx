@@ -25,7 +25,7 @@ export interface AppProps {
   draft?: string;
   task?: boolean;
   startInInsert?: boolean;
-  /** Quick-capture: quit after the first saved entry (`j -i`). */
+  /** Quick-capture: quit after the first saved entry (`jp -i`). */
   once?: boolean;
   dryRun?: boolean;
   /** Receives the number of entries written when the app quits. */

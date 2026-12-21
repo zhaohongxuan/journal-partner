@@ -48,7 +48,7 @@ function run(vault, args, { stdin, env } = {}) {
   });
 }
 
-test('j "text" appends a timestamped entry to today’s daily note', () => {
+test('jp "text" appends a timestamped entry to today’s daily note', () => {
   const vault = makeVault();
   const output = run(vault, ['--at', '14:32', '重构了解析器']);
   assert.match(output, /✓ 14:32/);
@@ -153,4 +153,14 @@ test('-i refuses to run without a TTY', () => {
   try { run(vault, ['-i', '内容']); } catch (caught) { error = caught; }
   assert.ok(error);
   assert.match(`${error.message} ${error.stderr}`, /TTY/);
+});
+
+test('--version reports the package version and completion targets jp', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const version = execFileSync(process.execPath, [cli, '--version'], { encoding: 'utf8' });
+  assert.equal(version.trim(), `jp ${pkg.version} (journal-partner terminal client)`);
+  const help = execFileSync(process.execPath, [cli, '--help'], { encoding: 'utf8' });
+  assert.match(help, /^jp —/);
+  const zsh = execFileSync(process.execPath, [cli, 'completion', 'zsh'], { encoding: 'utf8' });
+  assert.match(zsh, /^#compdef jp\n/);
 });

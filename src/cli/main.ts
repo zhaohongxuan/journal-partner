@@ -3,7 +3,7 @@
  * journal-partner terminal client.
  *
  * Design goal: writing one journal entry from a terminal must be cheaper than
- * opening Obsidian. `j "text"` is the default path; everything else is opt-in.
+ * opening Obsidian. `jp "text"` is the default path; everything else is opt-in.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -92,7 +92,7 @@ function parseArgs(argv: string[]): Args {
         }
         case '-h': case '--help': args.help = true; break;
         case '-V': case '--version': args.version = true; break;
-        default: throw new Error(`未知参数：${flag}（用 j --help 查看用法）`);
+        default: throw new Error(`未知参数：${flag}（用 jp --help 查看用法）`);
       }
       i++;
       continue;
@@ -108,18 +108,18 @@ function printHelp(): void {
   process.stdout.write(`jp — 在终端里更快地写日记
 
 用法:
-  j "想法"                    追加一条时间戳记录到今天的日记
-  j -x "完成周报"             任务条目（[ ]）
-  j -t 09:20 -g '#log/code' "重构解析器"   指定时间 / 标签
-  j -d 2026-12-19 "补记昨天的"
-  j                           打开 TUI：浏览当天时间线、写记录、完成/编辑/删除（? 看按键）
-  j -i ["预填"]               快速记录：直接进入输入，保存一条后自动退出
-  j -e                        用 $EDITOR 写一条多行记录；管道输入也可
-  j today                     打印今天的记录
-  j list [-n 10]              最近 N 天的记录
-  j tags [--json]             历史标签（按频率排序，可接 fzf 选标签）
-  j doctor                    显示解析后的 vault / 配置 / 日记路径
-  j init                      生成配置模板（已存在则不覆盖）
+  jp "想法"                    追加一条时间戳记录到今天的日记
+  jp -x "完成周报"             任务条目（[ ]）
+  jp -t 09:20 -g '#log/code' "重构解析器"   指定时间 / 标签
+  jp -d 2026-12-19 "补记昨天的"
+  jp                           打开 TUI：浏览当天时间线、写记录、完成/编辑/删除（? 看按键）
+  jp -i ["预填"]               快速记录：直接进入输入，保存一条后自动退出
+  jp -e                        用 $EDITOR 写一条多行记录；管道输入也可
+  jp today                     打印今天的记录
+  jp list [-n 10]              最近 N 天的记录
+  jp tags [--json]             历史标签（按频率排序，可接 fzf 选标签）
+  jp doctor                    显示解析后的 vault / 配置 / 日记路径
+  jp init                      生成配置模板（已存在则不覆盖）
 
 参数:
   -x, --task          写成任务
@@ -143,9 +143,9 @@ function printHelp(): void {
 
 function printCompletion(shell?: string): void {
   const completions: Record<string, string> = {
-    bash: `_jp() { COMPREPLY=( $(compgen -W "today list tags doctor init completion help --task --at --date --tag --vault --limit --quiet --json --dry-run --no-color --editor --help" -- "\${COMP_WORDS[COMP_CWORD]}") ); }\ncomplete -F _jp j\n`,
-    zsh: `#compdef j\n_arguments '1: :((today list tags doctor init completion help))' '*::arg:->args' '--task' '--at[HH:MM]' '--date[YYYY-MM-DD]' '--tag[tag]' '--vault[path]' '--limit[n]' '--quiet' '--json' '--dry-run' '--no-color' '--editor'\n`,
-    fish: `complete -c j -f\ncomplete -c j -n '__fish_use_subcommand' -a 'today list tags doctor init completion help'\ncomplete -c j -s x -l task\ncomplete -c j -s t -l at -a 'HH:MM'\ncomplete -c j -s d -l date -a 'YYYY-MM-DD'\ncomplete -c j -s g -l tag -a '(j tags)'\ncomplete -c j -l vault -a '(__fish_complete_directories)'\ncomplete -c j -l json -l quiet -l dry-run -l no-color\n`,
+    bash: `_jp() { COMPREPLY=( $(compgen -W "today list tags doctor init completion help --task --at --date --tag --vault --limit --quiet --json --dry-run --no-color --editor --help" -- "\${COMP_WORDS[COMP_CWORD]}") ); }\ncomplete -F _jp jp\n`,
+    zsh: `#compdef jp\n_arguments '1: :((today list tags doctor init completion help))' '*::arg:->args' '--task' '--at[HH:MM]' '--date[YYYY-MM-DD]' '--tag[tag]' '--vault[path]' '--limit[n]' '--quiet' '--json' '--dry-run' '--no-color' '--editor'\n`,
+    fish: `complete -c jp -f\ncomplete -c jp -n '__fish_use_subcommand' -a 'today list tags doctor init completion help'\ncomplete -c jp -s x -l task\ncomplete -c jp -s t -l at -a 'HH:MM'\ncomplete -c jp -s d -l date -a 'YYYY-MM-DD'\ncomplete -c jp -s g -l tag -a '(jp tags)'\ncomplete -c jp -l vault -a '(__fish_complete_directories)'\ncomplete -c jp -l json -l quiet -l dry-run -l no-color\n`,
   };
   const script = shell ? completions[shell] : undefined;
   if (!script) throw new Error(`不支持的 shell：${shell || '(空)'}（可选 bash / zsh / fish）`);
@@ -197,7 +197,10 @@ async function main(): Promise<void> {
   const config = loadCliConfig();
 
   if (args.help || args.command === 'help') { printHelp(); return; }
-  if (args.version) { process.stdout.write('jp 0.1.0 (journal-partner terminal client)\n'); return; }
+  if (args.version) {
+    process.stdout.write(`jp ${process.env.JP_VERSION || '0.0.0-dev'} (journal-partner terminal client)\n`);
+    return;
+  }
   if (args.command === 'init') { initConfig(); return; }
   if (args.command === 'completion') { printCompletion(args.text[0]); return; }
 
@@ -261,7 +264,7 @@ async function main(): Promise<void> {
   const task = args.task;
   const tags = new Set(args.tags.map(normalizeTag).filter(Boolean));
 
-  // `j` alone in a terminal opens the TUI; `j -i` is its quick-capture mode.
+  // `jp` alone in a terminal opens the TUI; `jp -i` is its quick-capture mode.
   const tty = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   if (args.interactive || (tty && !text && !args.editor && !args.at)) {
     const draft = [text, ...tags].filter(Boolean).join(' ');

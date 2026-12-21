@@ -131,42 +131,35 @@ obsidian://journal-partner?text=<URL编码内容>&audio=<vault相对路径>
 
 ---
 
-## 🖥️ 命令行版（j）
+## 🖥️ 命令行版（jp）
 
 不想为了记一句话而打开 Obsidian？命令行版直接写进同一份 Daily Note，插件里马上就能看到。它和插件共用同一套解析逻辑，时间戳、待办、标签格式完全一致。
 
 它有两种用法：
 
-- **TUI**：输入 `j` 打开一个 neovim 风格的全屏界面，浏览当天时间线，写记录、完成待办、编辑、删除都在里面完成。
-- **一行命令**：`j "想法"` 直接写入一条，适合脚本、管道和 tmux 浮窗。
+- **TUI**：输入 `jp` 打开一个 neovim 风格的全屏界面，浏览当天时间线，写记录、完成待办、编辑、删除都在里面完成。
+- **一行命令**：`jp "想法"` 直接写入一条，适合脚本、管道和 tmux 浮窗。
 
 ### 安装
 
 需要 Node.js 22 或更高版本（`node -v` 查看）。
 
 ```bash
-git clone https://github.com/zhaohongxuan/journal-partner.git
-cd journal-partner
-npm install
-npm run build:cli          # 生成单文件 dist/cli.mjs，运行时不依赖 node_modules
-
-# 把 j 放进 PATH（任选一种）
-ln -s "$(pwd)/dist/cli.mjs" /usr/local/bin/j   # 软链接：以后重新 build 自动生效
-cp dist/cli.mjs /usr/local/bin/j              # 复制：可以删掉仓库目录，更新时需重新复制
+npm install -g journal-partner
 ```
 
-更新时在仓库目录执行 `git pull && npm install && npm run build:cli`，用复制方式安装的再复制一次。
+更新时执行 `npm install -g journal-partner@latest`。安装包是自包含的单文件，运行时不依赖 `node_modules`。
 
 ### 配置
 
 ```bash
-j init      # 生成 ~/.config/journal-partner/config.json
+jp init      # 生成 ~/.config/journal-partner/config.json
 ```
 
 把 `vault` 改成你的 Obsidian 库根目录（包含 `.obsidian` 的那个文件夹），然后检查：
 
 ```bash
-j doctor
+jp doctor
 # vault:      /Users/you/Documents/MyVault
 # heading:    ## Journal
 # timestamp:  HH:mm / \d{2}:\d{2}
@@ -183,8 +176,8 @@ j doctor
 ### 使用 TUI
 
 ```bash
-j           # 打开完整界面
-j -i        # 快速记录：直接进入输入，保存一条后自动退出
+jp           # 打开完整界面
+jp -i        # 快速记录：直接进入输入，保存一条后自动退出
 ```
 
 界面从上到下依次是：当天时间线、输入框、标签补全行、状态栏（模式 / 日记路径 / 条数 / 待办进度 / 时间）和按键提示。
@@ -217,27 +210,27 @@ Obsidian 开着也可以放心用：在 Obsidian 里改了当天日记，TUI 会
 **配合 tmux**：在 `~/.tmux.conf` 里加一行，按 `Alt+J` 就在当前窗口上方弹出快速记录，写完一条自动关闭，不用离开手头的工作：
 
 ```bash
-bind-key -n M-j popup -E -w 80% -h 60% 'j -i'
+bind-key -n M-j popup -E -w 80% -h 60% 'jp -i'
 ```
 
 ### 一行命令
 
 ```bash
-j "刚想到的点子"                          # 当前时间，追加到今天的 ## Journal
-j -x "完成周报"                           # 待办：- [ ] HH:MM 完成周报
-j -t 09:20 -g '#log/code' "重构了解析器"   # 指定时间 + 标签
-j -d 2026-12-19 "补记昨天的"              # 写到指定日期
-j -e                                      # 用 $EDITOR 写一条多行记录
-echo "从别处来的想法" | j                 # 管道输入
-j -i --via obsidian                       # 交给正在运行的 Obsidian 写入（只支持今天）
-j today                                   # 打印今天的记录
-j list -n 7 --json                        # 最近 7 天，JSON 输出
-j tags                                    # 历史标签，按频率排序
-j -g "$(j tags | fzf)" "新条目"             # 配合 fzf 挑一个标签
-j completion zsh | source /dev/stdin      # bash / zsh / fish 补全
+jp "刚想到的点子"                          # 当前时间，追加到今天的 ## Journal
+jp -x "完成周报"                           # 待办：- [ ] HH:MM 完成周报
+jp -t 09:20 -g '#log/code' "重构了解析器"   # 指定时间 + 标签
+jp -d 2026-12-19 "补记昨天的"              # 写到指定日期
+jp -e                                      # 用 $EDITOR 写一条多行记录
+echo "从别处来的想法" | jp                 # 管道输入
+jp -i --via obsidian                       # 交给正在运行的 Obsidian 写入（只支持今天）
+jp today                                   # 打印今天的记录
+jp list -n 7 --json                        # 最近 7 天，JSON 输出
+jp tags                                    # 历史标签，按频率排序
+jp -g "$(jp tags | fzf)" "新条目"             # 配合 fzf 挑一个标签
+jp completion zsh | source /dev/stdin      # bash / zsh / fish 补全
 ```
 
-`j --help` 查看全部参数。
+`jp --help` 查看全部参数。
 
 ### 安全
 

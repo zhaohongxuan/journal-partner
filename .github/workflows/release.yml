@@ -22,7 +22,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: "npm"
 
       - name: Install dependencies
@@ -39,11 +39,12 @@ jobs:
           echo "tag=$TAG"         >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Verify manifest.json version matches tag
+      - name: Verify package.json and manifest.json versions match tag
         run: |
+          PACKAGE_VERSION=$(node -p "require('./package.json').version")
           MANIFEST_VERSION=$(node -p "require('./manifest.json').version")
-          if [ "$MANIFEST_VERSION" != "${{ steps.version.outputs.version }}" ]; then
-            echo "::error::manifest.json version ($MANIFEST_VERSION) does not match tag (${{ steps.version.outputs.version }})"
+          if [ "$PACKAGE_VERSION" != "${{ steps.version.outputs.version }}" ] || [ "$MANIFEST_VERSION" != "${{ steps.version.outputs.version }}" ]; then
+            echo "::error::versions do not match tag ${{ steps.version.outputs.version }} (package.json=$PACKAGE_VERSION, manifest.json=$MANIFEST_VERSION)"
             exit 1
           fi
 
