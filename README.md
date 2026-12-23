@@ -1,10 +1,27 @@
-# Journal Partner
+<h1 align="center">Journal Partner</h1>
 
-一款陪你写日记的 Obsidian 插件。自动识别并高亮 Journal 区域的时间戳，让每一条记录的时间一目了然；配套一个**快速记录**面板，让你随时把想法、图片、语音、待办丢进今天的日记；还能**收藏**值得重温的条目、**随机回顾**过去的日记，并在同一个面板里集成**全量统计**，用热力图回顾一年的坚持。
+<p align="center">
+  <b>一款陪你写日记的 Obsidian 插件。</b><br>
+  自动识别并高亮 Journal 区域的时间戳，让每一条记录的时间一目了然。<br>
+  随时把想法、图片、语音、待办丢进今天的日记，还能收藏、随机回顾，并用热力图回顾一年的坚持。
+</p>
 
-![Obsidian plugin](https://img.shields.io/badge/Obsidian-Plugin-7c3aed?style=flat-square&logo=obsidian&logoColor=white)
-![Version](https://img.shields.io/github/manifest-json/v/zhaohongxuan/journal-partner?style=flat-square&color=7c3aed&label=version)
-![License](https://img.shields.io/github/license/zhaohongxuan/journal-partner?style=flat-square&color=7c3aed)
+<p align="center">
+  <a href="#功能">功能</a> &nbsp;·&nbsp;
+  <a href="#效果预览">效果预览</a> &nbsp;·&nbsp;
+  <a href="#安装">安装</a> &nbsp;·&nbsp;
+  <a href="https://github.com/zhaohongxuan/journal-partner/releases">更新记录</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/zhaohongxuan/journal-partner"><img src="https://img.shields.io/badge/Obsidian-Plugin-7c3aed?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian plugin"></a>
+  <a href="https://github.com/zhaohongxuan/journal-partner/releases/latest"><img src="https://img.shields.io/github/manifest-json/v/zhaohongxuan/journal-partner?style=flat-square&labelColor=27272A&color=7C3AED&label=version" alt="Version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/zhaohongxuan/journal-partner?style=flat-square&labelColor=27272A&color=7C3AED" alt="License"></a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/preview.webp" alt="Journal Partner 快速记录面板：左侧时间线记录当天的心情、语音与任务，右侧为年度统计与热力图" width="100%">
+</p>
 
 ---
 
@@ -71,7 +88,6 @@
 - **筛选**：工具栏提供**类型筛选**（全部 / 仅任务 / 仅备忘）与**标签筛选**两个独立按钮
 - **右键管理 memo**：右键（或移动端长按）任意气泡，可复制原文、编辑正文、删除当前 memo；若该条 memo 附带录音，还会出现「删除 memo 和录音文件」与「仅删除录音文件」两个选项，录音走 Obsidian 回收站可恢复。可在设置中关闭「删除前确认」跳过对话框
 
-<img width="1783" height="1166" alt="image" src="https://github.com/user-attachments/assets/78684cb8-c30b-449e-b348-914636021e23" />
 
 #### 🎲 随机回顾 Tab
 
