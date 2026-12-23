@@ -1,0 +1,19 @@
+README.md
+  s_d10883f4974056::t_c9fdd66ac6e6db 1-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "a99f4d6c5a2433f635c06f432946d1e471125ed8",
+  "prompts": {},
+  "sessions": {
+    "s_d10883f4974056": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-f8e85f7d-18cd-4183-b026-5f7cc6ac8053",
+        "model": "auto/deepseek-v4.1-flash"
+      },
+      "human_author": "hankzhao <hankzhao@trip.com>"
+    }
+  }
+}
