@@ -1,0 +1,28 @@
+styles.css
+  s_afc78120e2aaff::t_c2278084d813ee 3266-3268,3270-3273,3276-3279,3281-3282,3284-3285,3288,3290-3319,3392-3400
+test/side-panel.test.mjs
+  s_afc78120e2aaff::t_a1f83344cae9a9 47,64,126-130,132,139-141,143,147-158,160-162
+CHANGELOG.md
+  s_afc78120e2aaff::t_a1f83344cae9a9 17-18,26
+src/capture-view.ts
+  s_afc78120e2aaff::t_c2278084d813ee 700
+  s_afc78120e2aaff::t_36552dc1ca8de8 325-326,592,1109,1121-1136,1214-1216,2273-2274,2462
+src/side-panel.ts
+  s_afc78120e2aaff::t_36552dc1ca8de8 4-6,10-11,17,38-42,49,181,187-201
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "98c4c3e116d661deea74135d49eb622a17d3fa93",
+  "prompts": {},
+  "sessions": {
+    "s_afc78120e2aaff": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-36edde7c-aa3a-42a9-b15f-b115dd7889cf",
+        "model": "auto/claude-opus-5-5"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}

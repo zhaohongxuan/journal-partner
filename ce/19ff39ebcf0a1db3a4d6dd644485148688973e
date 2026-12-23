@@ -1,0 +1,25 @@
+src/tag-filter-links.ts
+  s_8e4db2793b6f44::t_4447d825b45a0b 1-19
+src/capture-view.ts
+  s_8e4db2793b6f44::t_a3b0275ad0a4d8 46
+  s_8e4db2793b6f44::t_9d2c2580965a80 3195-3197
+  s_8e4db2793b6f44::t_f090a01c426940 4034-4037
+test/tag-filter-links.test.mjs
+  s_8e4db2793b6f44::t_53ec0a0cb8fe28 1-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.51-trip",
+  "base_commit_sha": "ce19ff39ebcf0a1db3a4d6dd644485148688973e",
+  "prompts": {},
+  "sessions": {
+    "s_8e4db2793b6f44": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-f4a45ef3-904b-4f16-8e75-48fadc07fc6e",
+        "model": "auto/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}

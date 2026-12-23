@@ -1,0 +1,26 @@
+src/i18n.ts
+  s_afc78120e2aaff::t_63cb2c44e6cc71 31-37,46,519-528,534
+src/share-card-modal.ts
+  s_afc78120e2aaff::t_63cb2c44e6cc71 26,44-47,52-62,64,66-69,82-83,87-88,93-98,101-106,108,110-117,121-130,249-250,260-264,282-291,295
+styles.css
+  s_afc78120e2aaff::t_c2b316a6c4a7f5 10-11,17
+  s_afc78120e2aaff::t_63cb2c44e6cc71 3-9,12,14-16,18-24,26,28-106
+CHANGELOG.md
+  s_afc78120e2aaff::t_c2b316a6c4a7f5 20-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "9fff3901ea678fdcf603dffde2e429571f432a03",
+  "prompts": {},
+  "sessions": {
+    "s_afc78120e2aaff": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-36edde7c-aa3a-42a9-b15f-b115dd7889cf",
+        "model": "auto/claude-opus-5-5"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}

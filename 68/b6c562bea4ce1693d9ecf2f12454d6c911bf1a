@@ -1,0 +1,221 @@
+src/today-todos.ts
+  s_dc87ac12691b77::t_ee39e5305be037 261-265
+  s_dc87ac12691b77::t_904182137d20a5 235-260,266-275,277
+  s_dc87ac12691b77::t_b6d70eb30b9433 10-12
+  s_dc87ac12691b77::t_11abc47760113f 2
+  s_dc87ac12691b77::t_c9187caffd1d88 276
+  s_dc87ac12691b77::t_1e73ba8938b67c 47-51
+  s_dc87ac12691b77::t_9808ba1e9743ca 13-15
+  s_dc87ac12691b77::t_edca8cf4070f39 32,35-41,53-54,56
+  s_dc87ac12691b77::t_229d60cb540cec 33-34
+  s_dc87ac12691b77::t_e503c18f8daaa4 42-46,52,55
+  s_dc87ac12691b77::t_1053be0b43f034 140-149,151
+  s_dc87ac12691b77::t_38d178bb39d9d7 4
+  s_dc87ac12691b77::t_6453f802745f1c 131,136,179-184,202,210,231
+  s_dc87ac12691b77::t_383f2715e9bbf2 162-169
+src/edit-entry-modal.ts
+  s_dc87ac12691b77::t_4d42114a50e61b 86-89
+  s_dc87ac12691b77::t_3eb97a2b399c28 7,30-36,38-45,47-52,56-57,59,62,65,68-78,80-81,84-85,92,94,96-100
+  s_dc87ac12691b77::t_ebad8897c73432 4
+  s_dc87ac12691b77::t_21159bf4393f91 1,16,37,46,53,67,79,82-83,90-91,93,95,103,105
+  s_dc87ac12691b77::t_77048fc154f0a3 2-3,5-6,8-15,17-29,54-55,58,60-61,63-64,66,101-102,104,106-138,140-171
+  s_dc87ac12691b77::t_c9249536e8cf0e 139
+src/todos.ts
+  s_7f5b80f5d9cf88::t_dd6a607d84e042 108-148
+src/entry-draft.ts
+  s_4ee33817d5e6cd::t_ea5224c5e8cf16 1-63
+test/edit-entry-modal.test.mjs
+  s_727457ad24c6d1::t_759e6726933201 1-26,31-122,124-133,135-137,141-142,144,146-152,154-159,161-166,168,177-178,184-185,192-193,197,201,212-213,215-216,285-312,314,316-326
+  s_727457ad24c6d1::t_34c61b31f9badd 153
+  s_dd04c75db0f9b9::t_df7c5d1a1313d3 313,315
+  s_dd04c75db0f9b9::t_f6e3a34e52fbd3 138-140,143,145
+  s_3b7078d207597c::t_fa262bed8c72a1 134
+  s_727457ad24c6d1::t_f201333e3ac00a 160
+  s_dd04c75db0f9b9::t_5bbcce75766b6f 167,169-176,179-183
+  s_dd04c75db0f9b9::t_738dfa75daf828 29-30
+  s_dd04c75db0f9b9::t_a67f81cfa67d4a 218,225,234,260,263,266-267,269-270,283-284
+  s_dd04c75db0f9b9::t_7f328ec4997619 123
+  s_3b7078d207597c::t_b52c4201ab9d30 186-191,194-196,198-200,202-211,214,217,219-224,226-233,235-259,261-262,264-265,268,271-282
+  s_dd04c75db0f9b9::t_d1e364491a560c 27-28
+test/today-todos.test.mjs
+  s_dc87ac12691b77::t_abd0d173f12048 341
+  s_dc87ac12691b77::t_71660ac6051970 98-100
+  s_dc87ac12691b77::t_eaac5d4f1d50f7 71
+  s_dc87ac12691b77::t_43c7ec4e04e2c1 56
+  s_dc87ac12691b77::t_6f7deb0b839063 168
+  s_dc87ac12691b77::t_e0a0242b04934a 321-324,332-340,342-381
+  s_dc87ac12691b77::t_568d25662aa2b3 325-331
+test/entry-draft.test.mjs
+  s_4ee33817d5e6cd::t_17f6d3c94930aa 1-82,84,86-89
+  s_4ee33817d5e6cd::t_d329a7297091ae 83,85
+test/timeline-layout.test.mjs
+  s_dc87ac12691b77::t_1166e52d0d916b 1-62
+src/capture-view.ts
+  s_dc87ac12691b77::t_d1eb7ad6d567bb 42
+  s_dc87ac12691b77::t_cf916f434f14c1 5243
+  s_dc87ac12691b77::t_7bf1901bf8e728 609
+  s_dc87ac12691b77::t_ee630b225ea0e9 5230
+  s_dc87ac12691b77::t_df3ab82d4594be 185
+  s_dc87ac12691b77::t_ce19b82ccb4890 838
+  s_dc87ac12691b77::t_129071efa606b2 709-710
+  s_dc87ac12691b77::t_556d4d15b273f2 403-404
+  s_dc87ac12691b77::t_40190e8d7ef46a 1082-1084,1086-1088
+  s_dc87ac12691b77::t_bca7e42b61709b 1099-1115
+  s_dc87ac12691b77::t_edb4cfa5015467 1350,3967
+  s_dc87ac12691b77::t_c41c5234025feb 5119
+  s_dc87ac12691b77::t_985a9b8f7e08ae 895-898
+  s_dc87ac12691b77::t_c31c0a834bc0a1 796-798
+  s_dc87ac12691b77::t_7e90d8eac40e19 828
+  s_dc87ac12691b77::t_5afd7305126e01 605-608
+  s_dc87ac12691b77::t_7ed59696961e93 814-815
+  s_dc87ac12691b77::t_a95850ac886ab8 802
+  s_dc87ac12691b77::t_176a0940f36494 302-304
+  s_dc87ac12691b77::t_3a6f8beaf04f50 591
+  s_dc87ac12691b77::t_9299a53f0a25ae 643-646
+  s_dc87ac12691b77::t_46a6eb475b265e 804-807
+  s_dc87ac12691b77::t_b07b599482222c 415-420
+  s_dc87ac12691b77::t_3e725424273f6b 4847-4850
+  s_dc87ac12691b77::t_4205d01f1eca4d 5231
+  s_dc87ac12691b77::t_73617da52ef02e 5251
+  s_dc87ac12691b77::t_e48ec5b4f13c66 5249
+  s_dc87ac12691b77::t_0ff871eb5f698d 4433-4441
+  s_dc87ac12691b77::t_420f18f6307126 1182-1183
+  s_dc87ac12691b77::t_570dded75fdcf8 648-655
+  s_dc87ac12691b77::t_713e3a680782fb 765-773
+  s_dc87ac12691b77::t_a7ae29dca36c12 881,884
+  s_dc87ac12691b77::t_c930dee260c73c 728-737
+  s_dc87ac12691b77::t_4192f5c48d5ae9 672
+  s_dc87ac12691b77::t_49f7fa636f1f12 887
+  s_dc87ac12691b77::t_b50ef4e6910308 430-432
+test/todos.test.mjs
+  s_7f5b80f5d9cf88::t_3181b193162972 24-25
+  s_7f5b80f5d9cf88::t_3a6cec8424ea5a 27-104
+styles.css
+  s_dc87ac12691b77::t_83e3c0b60941f6 1451-1464
+  s_dc87ac12691b77::t_fb4e2327e08957 2708-2709
+  s_dc87ac12691b77::t_63db92c9cda02c 1466-1467,1469-1473,1476
+  s_dc87ac12691b77::t_8da5608f4c7589 2549
+  s_dc87ac12691b77::t_3f3af069f8c478 2562
+  s_dc87ac12691b77::t_d448a848fe297b 151-154
+  s_dc87ac12691b77::t_da036354078e00 2540-2543
+  s_dc87ac12691b77::t_ddd43eeed75ff6 1053-1061,1066-1070,1072-1076,1078,1081,1083-1085,1087-1089,1091-1092,1095,2696,2701,2704-2705,2710-2712,2715,2717-2718,2720-2721,2723-2724,2726,2729-2736,2738-2743
+  s_dc87ac12691b77::t_baf4240e0876f2 2595-2600
+  s_dc87ac12691b77::t_2094bde1a7f33d 2695,2698-2700
+  s_dc87ac12691b77::t_00ddfc337e076f 194,196-197
+  s_dc87ac12691b77::t_0f453cfa5dde62 2551-2552
+  s_dc87ac12691b77::t_7cc282a09b25ae 2557
+  s_dc87ac12691b77::t_f5d3751f638904 2546
+  s_dc87ac12691b77::t_047556b265f1d0 178-179
+  s_dc87ac12691b77::t_26af0faa16849f 1450,1465,1468,1474-1475
+  s_dc87ac12691b77::t_d78fc1aefec2a6 2538-2539,2555-2556,2570-2573,2577,2579-2583,2585-2586,2589-2592,2697,2702,2707,2714,2737
+  s_dc87ac12691b77::t_8328d056783b2f 2565
+  s_dc87ac12691b77::t_1496d42f62a560 1151-1153
+src/i18n.ts
+  s_dc87ac12691b77::t_bd7ec0a05e5095 425
+  s_dc87ac12691b77::t_79c6822443365f 441-442
+  s_dc87ac12691b77::t_9f8a80bd3554f2 706-718
+  s_dc87ac12691b77::t_cd1595fde41525 322-325
+  s_dc87ac12691b77::t_44e5bd686860ad 654
+  s_dc87ac12691b77::t_37bae37871927e 275,655
+  s_dc87ac12691b77::t_bcf027be0c972a 44
+  s_dc87ac12691b77::t_ceeddcf3f766ee 48,429
+  s_dc87ac12691b77::t_8d39b4d0754d63 702-705
+  s_dc87ac12691b77::t_0280c09ed4040c 274
+  s_dc87ac12691b77::t_82e4e2eaf92d8d 326-338
+test/side-panel.test.mjs
+  s_dc87ac12691b77::t_ceeddcf3f766ee 84,88-92,94-98,101-105,108-109,111-113,116-121,123
+  s_0bbe128e379956::t_d6b99c669e2575 1-62,64-74,82-83,85,99-100,106,110,114-115,124-144
+  s_c74121efc92b7f::t_cc9a845f4e4029 75-81
+  s_c74121efc92b7f::t_ff423b7c79b700 86-87,93,107,122
+  s_c74121efc92b7f::t_5a66393afc1268 63
+src/side-panel.ts
+  s_c74121efc92b7f::t_a5e366f04b6f62 27-28
+  s_0bbe128e379956::t_8e7920db45e6d0 39
+  s_c74121efc92b7f::t_b968d8a724c544 120
+  s_dc87ac12691b77::t_1ff4d9ec99fed7 115
+  s_dc87ac12691b77::t_b5b4b3fe274e7d 137
+  s_dc87ac12691b77::t_da4f1f7775a40a 146,148-149
+  s_c74121efc92b7f::t_108ec641d9e6f4 5
+  s_0bbe128e379956::t_84021589dfc081 114,116-119,121-122
+  s_dc87ac12691b77::t_dc4f4e92d12103 22
+  s_0bbe128e379956::t_5078c6d22ee3e1 214-217
+  s_dc87ac12691b77::t_11c8fa7df724d8 23
+  s_c74121efc92b7f::t_126eb1380bb7cd 109
+  s_c74121efc92b7f::t_bb4095d9e2115f 134,138,140-141,145,147,153-154,156,163,165-168
+  s_0bbe128e379956::t_ed2ad74ed9d89b 131-132,139,142-144,152,155,157-161
+src/capture-input.ts
+  s_dc87ac12691b77::t_b9630d990575cf 220,223-224
+  s_dc87ac12691b77::t_905262bd1b67b1 30-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.51-trip",
+  "base_commit_sha": "68b6c562bea4ce1693d9ecf2f12454d6c911bf1a",
+  "prompts": {},
+  "sessions": {
+    "s_0bbe128e379956": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "946d7ed2-326c-4240-bfef-590d23339da5",
+        "model": "auto/gpt-6-astra"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    },
+    "s_3b7078d207597c": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "76f57454-c26a-4461-8b59-a67ea1dfef4d",
+        "model": "auto/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    },
+    "s_4ee33817d5e6cd": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "72712d44-b179-4ebc-8acb-3df221698d31",
+        "model": "auto/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    },
+    "s_727457ad24c6d1": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "79755eba-9904-4a97-8f86-d0dd182a0417",
+        "model": "auto/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    },
+    "s_7f5b80f5d9cf88": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "3ce99dcd-6d8e-4a1b-8f31-4ea43a389ddf",
+        "model": "auto/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    },
+    "s_c74121efc92b7f": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "9b9ead32-759c-44e7-a3ff-470e9e2be22e",
+        "model": "auto/gpt-6-astra"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    },
+    "s_dc87ac12691b77": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-e5db2146-fb97-4c03-82fa-f23087d0f207",
+        "model": "auto/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    },
+    "s_dd04c75db0f9b9": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "23dc0844-0829-475d-9473-df53d58a16d4",
+        "model": "auto/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}

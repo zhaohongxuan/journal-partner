@@ -1,0 +1,23 @@
+CHANGELOG.md
+  s_afc78120e2aaff::t_c608ac5e4db48b 14,19
+src/capture-view.ts
+  s_afc78120e2aaff::t_41938f0a5f304e 418-419,770-779,826
+styles.css
+  s_afc78120e2aaff::t_41938f0a5f304e 2721,2724-2725,2733-2749,2778,2791
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "91dbd4d2258562a2de6baa05d70517e902ac8fce",
+  "prompts": {},
+  "sessions": {
+    "s_afc78120e2aaff": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-36edde7c-aa3a-42a9-b15f-b115dd7889cf",
+        "model": "auto/claude-fable-5-2"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}

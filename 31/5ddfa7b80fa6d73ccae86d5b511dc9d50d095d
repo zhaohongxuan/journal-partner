@@ -1,0 +1,37 @@
+CHANGELOG.md
+  s_afc78120e2aaff::t_b8f2fdb66d76e6 18
+src/capture-view.ts
+  s_afc78120e2aaff::t_be3180636ab331 1099-1100,1108-1118,3252-3257
+src/i18n.ts
+  s_afc78120e2aaff::t_be3180636ab331 90,570
+  s_afc78120e2aaff::t_b8f2fdb66d76e6 1054
+test/side-panel.test.mjs
+  s_afc78120e2aaff::t_be3180636ab331 67-69,128-129,133,142-143,147-157,170
+  s_afc78120e2aaff::t_dcfe777810abce 132,145
+styles.css
+  s_afc78120e2aaff::t_dcfe777810abce 3082-3084,3385-3390
+  s_afc78120e2aaff::t_be3180636ab331 3269-3275,3277-3278,3280-3282,3284-3285,3287-3289,3291,3294-3343
+  s_afc78120e2aaff::t_b8f2fdb66d76e6 3279
+src/side-panel.ts
+  s_afc78120e2aaff::t_3dbdabd28779e6 19
+  s_afc78120e2aaff::t_b8f2fdb66d76e6 205-206
+  s_afc78120e2aaff::t_29733737a84538 70-71,92-93,183-186,224
+  s_afc78120e2aaff::t_1d168b42607bdb 225-227
+  s_afc78120e2aaff::t_be3180636ab331 29-30,39-42,195-199,203-204,207-223,228-231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "315ddfa7b80fa6d73ccae86d5b511dc9d50d095d",
+  "prompts": {},
+  "sessions": {
+    "s_afc78120e2aaff": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-36edde7c-aa3a-42a9-b15f-b115dd7889cf",
+        "model": "auto/claude-opus-5-5"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}

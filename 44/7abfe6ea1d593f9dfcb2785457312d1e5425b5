@@ -1,0 +1,47 @@
+test/tui.test.mjs
+  s_a9aca89352e64d::t_4c9f0a12c92c82 29,652-678
+  s_a9aca89352e64d::t_1e1fd3bbb6c89d 107-108,549
+  s_a9aca89352e64d::t_827c3d738ecb9f 113,190,193,627-651
+  s_a9aca89352e64d::t_a2ec8c7a88c37f 248
+  s_a9aca89352e64d::t_a933cbf4a0a486 257-258,335,599
+test/cli.test.mjs
+  s_a9aca89352e64d::t_cf2b85cf5f7a79 208
+src/cli/init.ts
+  s_a9aca89352e64d::t_cf2b85cf5f7a79 38
+README.md
+  s_a9aca89352e64d::t_9219b133f38482 136,138,140,149-161,163-164,173,175-176,182-293,297-298,309,369-371,379,392,395,397-398
+  s_a9aca89352e64d::t_34b49836a75d3a 165-172,174
+  s_a9aca89352e64d::t_1d979a4d1ccdf9 180
+  s_a9aca89352e64d::t_8dd47b6aa81516 181
+  s_a9aca89352e64d::t_358c911d701354 162,177,384,399
+src/cli/config.ts
+  s_a9aca89352e64d::t_cf2b85cf5f7a79 25-26,72
+src/cli/terminal-theme.ts
+  s_a9aca89352e64d::t_cf2b85cf5f7a79 59,74-75
+src/cli/tui/app.tsx
+  s_a9aca89352e64d::t_a4638f8d12409f 6,236-271,332,356,361,363,388,863,867-868,870,982
+  s_a9aca89352e64d::t_7179d6a79016fe 904-908,952,968,991-992,1008,1015-1016,1053
+  s_a9aca89352e64d::t_1d979a4d1ccdf9 276
+  s_a9aca89352e64d::t_3efca49b1ae41f 920-924,932-936,1073-1074
+  s_a9aca89352e64d::t_cf2b85cf5f7a79 12,33,54-58,286,331,918-919,925-931,937-939,1065-1072,1076-1081
+  s_a9aca89352e64d::t_827c3d738ecb9f 990
+src/cli/tui/format.ts
+  s_a9aca89352e64d::t_1d979a4d1ccdf9 10
+  s_a9aca89352e64d::t_4c9f0a12c92c82 9,17,21,23,26,30-32,34-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "447abfe6ea1d593f9dfcb2785457312d1e5425b5",
+  "prompts": {},
+  "sessions": {
+    "s_a9aca89352e64d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d9a9ff1e-7d74-43af-9e8b-2570385cd09d",
+        "model": "group/auto-claude-sonnet-5-5"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}

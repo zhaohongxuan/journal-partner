@@ -1,0 +1,21 @@
+src/favorites-board.ts
+  s_afc78120e2aaff::t_742a7d130ca859 109-112
+styles.css
+  s_afc78120e2aaff::t_742a7d130ca859 3561-3569,3573-3575
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "a05768ea1c3af9ae39c54a36d6822ea641fa0941",
+  "prompts": {},
+  "sessions": {
+    "s_afc78120e2aaff": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-36edde7c-aa3a-42a9-b15f-b115dd7889cf",
+        "model": "auto/claude-opus-5-5"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}

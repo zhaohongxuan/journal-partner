@@ -1,0 +1,19 @@
+styles.css
+  s_a9aca89352e64d::t_2519c689ab2305 121-123,148-149,159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "4db91af1971ecc8e88e1b102979e56be373b82e8",
+  "prompts": {},
+  "sessions": {
+    "s_a9aca89352e64d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d9a9ff1e-7d74-43af-9e8b-2570385cd09d",
+        "model": "group/auto-claude-sonnet-5-5"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}

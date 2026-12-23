@@ -1,0 +1,19 @@
+.github/workflows/publish-npm.yml
+  s_45dc0de6d796d6::t_6e05262fd492b8 48-57,59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "f023a157a3a81a0eb0c7992de37ea6cdf8bc9cbb",
+  "prompts": {},
+  "sessions": {
+    "s_45dc0de6d796d6": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-714f92af-9837-4942-af2a-3b38783d5065",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}

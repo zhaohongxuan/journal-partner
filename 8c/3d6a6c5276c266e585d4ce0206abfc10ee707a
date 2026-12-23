@@ -1,0 +1,39 @@
+src/today-todos.ts
+  s_8e4db2793b6f44::t_88def862ad5d5b 69-70
+  s_8e4db2793b6f44::t_6edfca46a7685f 159-171
+  s_8e4db2793b6f44::t_d3b46cb4e3eec5 203-211
+  s_8e4db2793b6f44::t_92e24cfd00008e 258-259
+  s_8e4db2793b6f44::t_8f368c78c1e617 244-247
+  s_8e4db2793b6f44::t_220b15fb781f65 230
+  s_8e4db2793b6f44::t_bcc014efc4d675 251
+  s_8e4db2793b6f44::t_48c8d0757c3ffa 25-26
+  s_8e4db2793b6f44::t_49eef6ce4518b3 357
+styles.css
+  s_8e4db2793b6f44::t_2d5ea7a2193816 227
+  s_8e4db2793b6f44::t_b32a7c38e12641 205
+  s_8e4db2793b6f44::t_49ef202d51716c 229
+  s_8e4db2793b6f44::t_d151f83810183b 222
+src/i18n.ts
+  s_8e4db2793b6f44::t_cf066dde854f5d 111
+  s_8e4db2793b6f44::t_9e1926e63136e0 530
+  s_8e4db2793b6f44::t_5f23c7c153fc63 534-535
+  s_8e4db2793b6f44::t_121c570a16e7bd 115-116
+test/today-todos.test.mjs
+  s_8e4db2793b6f44::t_4b9e4f81d861fd 504-552
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.51-trip",
+  "base_commit_sha": "8c3d6a6c5276c266e585d4ce0206abfc10ee707a",
+  "prompts": {},
+  "sessions": {
+    "s_8e4db2793b6f44": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-f4a45ef3-904b-4f16-8e75-48fadc07fc6e",
+        "model": "auto/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}

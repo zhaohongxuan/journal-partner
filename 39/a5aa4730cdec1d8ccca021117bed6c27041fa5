@@ -1,0 +1,116 @@
+test/time-format.test.mjs
+  s_062b79d80bdcb9::t_ef942dfbc2ac1f 1-74,76-99,102-153
+  s_8e4db2793b6f44::t_0203119141b9f2 75
+  s_062b79d80bdcb9::t_bddb21fc3e9ccb 100-101
+src/stats.ts
+  s_3a4ae248c91e06::t_e55aecf05f2214 15-16
+  s_3a4ae248c91e06::t_66716c2fad5c4b 182
+  s_3a4ae248c91e06::t_401e7da5ff170e 289
+  s_3a4ae248c91e06::t_71c64b2a9fa26d 173,176-181,183
+  s_3a4ae248c91e06::t_cd0bd03b57314c 271
+src/capture-view.ts
+  s_8e4db2793b6f44::t_5f96633dcf81b3 3956
+  s_8e4db2793b6f44::t_eed58d617bf53c 4275
+  s_8e4db2793b6f44::t_4e0d6f5280a484 47
+  s_8e4db2793b6f44::t_e89a9b8f9cb36c 2400-2406
+  s_8e4db2793b6f44::t_4f4df77be4f3fe 1364,3897,4215
+  s_8e4db2793b6f44::t_79ce9ff7b650d3 4572
+src/section.ts
+  s_3a4ae248c91e06::t_0819ce7183edf8 448
+  s_3a4ae248c91e06::t_96909996048651 778,844,960
+  s_3a4ae248c91e06::t_962403232cb8a0 901-902
+  s_3a4ae248c91e06::t_415b5b48f446ec 970-972
+  s_3a4ae248c91e06::t_7918c7904899cf 22-27
+  s_3a4ae248c91e06::t_fcb1082c772bb5 434-435
+  s_3a4ae248c91e06::t_a0fc79a4c2dc2e 907
+  s_3a4ae248c91e06::t_f2a6a093241296 984
+  s_3a4ae248c91e06::t_fccf9b6a06ac13 11
+  s_3a4ae248c91e06::t_347abdb3c66155 988-993
+  s_3a4ae248c91e06::t_2c0f5291a9b8b4 488,492-500
+  s_3a4ae248c91e06::t_ca783eacb3ed9d 325
+  s_3a4ae248c91e06::t_ab74935cb75940 608
+  s_3a4ae248c91e06::t_56f80ce4446b9b 123-125
+  s_3a4ae248c91e06::t_ce0b330154625d 620
+  s_3a4ae248c91e06::t_35d7d9e0f341b5 346-348
+  s_3a4ae248c91e06::t_16bd0300078cc4 917
+src/i18n.ts
+  s_8e4db2793b6f44::t_53b0fe2c9c0ccc 443-449
+  s_8e4db2793b6f44::t_f86dcd8f0ba898 17-23
+test/startup-view.test.mjs
+  s_062b79d80bdcb9::t_3ee9ec13309237 1-190
+src/time-format.ts
+  s_062b79d80bdcb9::t_c5e400ef0e874d 1-56,61-116,123-125,127-156,158-176
+  s_8e4db2793b6f44::t_f95d13bfc5d7cf 57-60
+  s_062b79d80bdcb9::t_0e1e7af011d194 117-122
+  s_062b79d80bdcb9::t_d786f56fa4ef08 157
+  s_062b79d80bdcb9::t_c27326d66d6bbb 126
+src/todos.ts
+  s_8e4db2793b6f44::t_a539c92cae1211 119-120
+  s_8e4db2793b6f44::t_01e6eceb713b35 13-14
+  s_8e4db2793b6f44::t_170627fc4e5b50 4
+test/startup.test.mjs
+  s_8e4db2793b6f44::t_5ceef2f853b196 1-35
+src/main.ts
+  s_8e4db2793b6f44::t_23f9ccf913cfcb 1410
+  s_8e4db2793b6f44::t_34b773ddf6a321 289-290
+  s_8e4db2793b6f44::t_feb25373a6c9dd 473
+  s_8e4db2793b6f44::t_2ec78664879acf 579-582
+  s_8e4db2793b6f44::t_fee8713f1de88c 116-120,123
+  s_8e4db2793b6f44::t_4f9d96e8a1142c 465
+  s_8e4db2793b6f44::t_8e078d9ecbf8a5 1815-1824
+  s_8e4db2793b6f44::t_5cc942041b9eab 3-4
+  s_8e4db2793b6f44::t_610bb4182c876d 61-62
+  s_8e4db2793b6f44::t_59c4adfa282921 135-141
+  s_8e4db2793b6f44::t_b0c67b210986b7 539
+  s_8e4db2793b6f44::t_9ab7a2c6f89605 214,413
+  s_8e4db2793b6f44::t_95b38123e59dde 660,663-664
+  s_8e4db2793b6f44::t_912a696b7e0cce 1357-1409,1411-1419,1422,1424-1425
+test/daily-todos.test.mjs
+  s_8e4db2793b6f44::t_beb5ae356ab492 55
+  s_8e4db2793b6f44::t_c7f6286dbeb399 59
+  s_8e4db2793b6f44::t_e38a1444cfcb47 64
+  s_8e4db2793b6f44::t_b423acafadc06e 183
+  s_8e4db2793b6f44::t_bd87d8787e6bd8 70-83
+test/time-format-integration.test.mjs
+  s_3a4ae248c91e06::t_3644aa4c897f47 30-37
+  s_3a4ae248c91e06::t_3112af3deddd2f 117-136,138-139
+  s_3a4ae248c91e06::t_c8fbebaedf3011 1-29,38-39,140-155
+  s_3a4ae248c91e06::t_ef5ed85e7cc2ca 137
+  s_3a4ae248c91e06::t_d904796c8a9d31 111-116
+  s_3a4ae248c91e06::t_8d7efed6147500 40-75
+  s_3a4ae248c91e06::t_211cafce67b255 76-110
+src/startup.ts
+  s_8e4db2793b6f44::t_f60fc6100dddba 1-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.51-trip",
+  "base_commit_sha": "39a5aa4730cdec1d8ccca021117bed6c27041fa5",
+  "prompts": {},
+  "sessions": {
+    "s_062b79d80bdcb9": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "b2046bee-373c-4412-963a-b64a11499bf3",
+        "model": "auto/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    },
+    "s_3a4ae248c91e06": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "4237221e-9612-49b8-84cd-939c04d2fa06",
+        "model": "auto/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    },
+    "s_8e4db2793b6f44": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-f4a45ef3-904b-4f16-8e75-48fadc07fc6e",
+        "model": "auto/gpt-6.1-sol"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}
