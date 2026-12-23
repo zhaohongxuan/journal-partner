@@ -8,6 +8,9 @@ import { formatTimestamp, getTimestampPattern, timestampToSeconds } from './time
 
 // ── Types & defaults ────────────────────────────────────────────────────────
 
+/** Card types offered by default; the first one is preselected. */
+export const DEFAULT_CARD_TYPES = ['knowledge', 'insight', 'problem', 'story', 'life'];
+
 export interface JournalPartnerSettings {
   /** The heading text that activates the plugin (without # symbols) */
   targetHeading: string;
@@ -75,6 +78,16 @@ export interface JournalPartnerSettings {
   wideLayoutEnabled: boolean;
   /** Desktop: what the ribbon icon and startup open — the sidebar view or the main-area tab. */
   desktopOpenTarget: 'sidebar' | 'home';
+  /** Master switch for card notes: off hides the mode, the tab, commands and menu items. */
+  cardsEnabled: boolean;
+  /** Vault folder holding card notes — one Markdown file per card. */
+  cardFolder: string;
+  /** Card types offered in the card editor; the first one is preselected. */
+  cardTypes: string[];
+  /** Tags preselected in card mode, each with its leading `#` (replace `defaultTags` there). */
+  cardDefaultTags: string[];
+  /** Append a `#标签 卡片 [[…]]` entry to today's Journal when a card is created. */
+  cardTraceInJournal: boolean;
   /** Last selected share-card template and optional global signature. */
   shareCardTemplate: 'paper' | 'calendar' | 'night';
   shareCardAuthor: string;
@@ -151,6 +164,11 @@ export const DEFAULT_SETTINGS: JournalPartnerSettings = {
   autoFocusInput: true,
   wideLayoutEnabled: true,
   desktopOpenTarget: 'sidebar',
+  cardsEnabled: true,
+  cardFolder: 'Cards',
+  cardTypes: [...DEFAULT_CARD_TYPES],
+  cardDefaultTags: [],
+  cardTraceInJournal: true,
   shareCardTemplate: 'paper',
   shareCardAuthor: '',
   favorites: [],

@@ -16,13 +16,15 @@ test('a leaf opened without saved state has nothing to restore', () => {
   }
 });
 
-test('tag, date and favorites modes round-trip', () => {
+test('tag, date, favorites and cards modes round-trip', () => {
   assert.deepEqual(parseViewState({ tab: 'capture', mode: 'tag', tag: 'log/reading', date: null, filter: 'task' }),
     { ...daily, mode: 'tag', tag: 'log/reading', filter: 'task' });
   assert.deepEqual(parseViewState({ tab: 'capture', mode: 'date', tag: null, date: '2026-12-12', filter: 'memo' }),
     { ...daily, mode: 'date', date: '2026-12-12', filter: 'memo' });
   assert.deepEqual(parseViewState({ tab: 'stats', mode: 'favorites', filter: 'all' }),
     { ...daily, tab: 'stats', mode: 'favorites' });
+  assert.deepEqual(parseViewState({ tab: 'capture', mode: 'cards', filter: 'all' }),
+    { ...daily, mode: 'cards' });
 });
 
 test('a leading # on a saved tag is dropped', () => {
