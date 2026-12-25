@@ -49,6 +49,15 @@ import {
   isRedundantDraft,
   pendingDrafts,
 } from './capture-draft';
+import {
+  CardNote,
+  cardFromFile,
+  extractWikilinks,
+  isCardPath,
+  parseCardBaseName,
+  matchLinkCandidates,
+  swapDefaultTags,
+} from './cards';
 import { TodayTodos } from './today-todos';
 import { parseDailyTodos, setDailyTodoCompleted } from './todos';
 import { EditEntryModal } from './edit-entry-modal';
@@ -128,6 +137,7 @@ import {
   resolveHabitCardVisibility,
 } from './habits';
 import {
+  cardTypeLabel,
   formatDate,
   isChinese,
   timelineDayHeading,
@@ -164,6 +174,9 @@ function resolveDraftStorage(): DraftStorage | null {
  * would otherwise reflow (and repaint the side panel) on every pixel.
  */
 const WIDE_LAYOUT_HYSTERESIS = 60;
+
+/** Cards rendered per page in the card box. */
+const CARDS_PAGE_SIZE = 30;
 
 /**
  * Wrap an async listener so it satisfies `void`-returning handler signatures
@@ -256,6 +269,14 @@ export class JournalCaptureView extends ItemView {
   public resetSelectedTags(): void { this.composer?.resetSelectedTags(); }
   public refreshQuoteButton(): void { this.composer?.refreshQuoteButton(); }
 
+  /** Card notes switched on or off in settings: show or hide every way into them. */
+  public refreshCardsEnabled(): void {
+    const enabled = this.plugin.settings.cardsEnabled;
+    this.containerEl.toggleClass('jp-cards-disabled', !enabled);
+    if (!enabled && this.timelineMode === 'cards') this.restoreDailyMode();
+    this.composer?.refreshCardsEnabled();
+  }
+
   // Top-level tab state
   private currentTab: 'capture' | 'stats' = 'capture';
   private tabBarEl!: HTMLElement;
@@ -267,10 +288,11 @@ export class JournalCaptureView extends ItemView {
   private desktopSearchBtn!: HTMLButtonElement;
   private reviewTabBtn!: HTMLButtonElement;
   private favoritesTabBtn!: HTMLButtonElement;
+  private cardsTabBtn!: HTMLButtonElement;
 
-  // Timeline display mode — search, tag-filter, random-review and favorites
-  // render inline in the capture timeline instead of switching tabs.
-  private timelineMode: 'daily' | 'search' | 'tag' | 'review' | 'favorites' | 'date' = 'daily';
+  // Timeline display mode — search, tag-filter, random-review, favorites and
+  // cards render inline in the capture timeline instead of switching tabs.
+  private timelineMode: 'daily' | 'search' | 'tag' | 'review' | 'favorites' | 'date' | 'cards' = 'daily';
   /** The single day shown in `date` mode (picked in the calendar or a heatmap). */
   private activeDate: moment.Moment | null = null;
   /** Toolbar chip naming the active tag / day filter; click to clear it. */
@@ -373,6 +395,25 @@ export class JournalCaptureView extends ItemView {
   private favoritesBoard: FavoritesBoard | null = null;
   /** Bumped per favorites load so a slow reconcile cannot paint over a newer one. */
   private favoritesVersion = 0;
+
+  // ── Card box ──
+  /** Bumped per card-box load so a slow read cannot paint over a newer one. */
+  private cardsVersion = 0;
+  /** Index of every card in the card folder, newest first (no body text). */
+  private cardNotes: Array<CardNote & { sortKey: string }> = [];
+  /** Card bodies already read this session, by path. */
+  private cardBodies: Map<string, string> = new Map();
+  private cardsQuery = '';
+  private cardsType = '';
+  /** Paths whose body matched the query; null while no body search ran. */
+  private cardsMatches: Set<string> | null = null;
+  private cardsSearching = false;
+  private cardsShown = 0;
+  private cardsSearchTimer: number | null = null;
+  private cardsTypesEl: HTMLElement | null = null;
+  private cardsCountEl: HTMLElement | null = null;
+  private cardsListEl: HTMLElement | null = null;
+  private cardsMoreEl: HTMLButtonElement | null = null;
   private sidePanelRendering = false;
 
   // Cached state
@@ -495,6 +536,7 @@ export class JournalCaptureView extends ItemView {
       scroller.scrollTo({ top: 0, behavior: 'smooth' });
     }));
     this.composer.load();
+    this.composer.followCardsTab(this.timelineMode === 'cards');
     this.buildTimelineToolbar(stickyHeader);
     this.buildInlineSearchBar(stickyHeader);
     // Move the live planning widgets between compact timeline and desktop
@@ -545,6 +587,7 @@ export class JournalCaptureView extends ItemView {
           this.scheduleHabitRefresh();
           // Wide layout: recompute only that day and repaint the side panel.
           this.scheduleSidePanelRefresh(file);
+          this.refreshCardsForFile(file);
         }
       }),
     );
@@ -556,6 +599,7 @@ export class JournalCaptureView extends ItemView {
           this.invalidateStats();
           this.scheduleStatsRefresh();
           this.invalidateDiaryTags();
+          this.refreshCardsForFile(file);
         }
       }),
     );
@@ -569,6 +613,7 @@ export class JournalCaptureView extends ItemView {
           this.invalidateStats();
           this.scheduleStatsRefresh();
           this.invalidateDiaryTags();
+          this.refreshCardsForFile(file);
         }
       }),
     );
@@ -577,6 +622,7 @@ export class JournalCaptureView extends ItemView {
         if (file instanceof TFile && file.extension === 'md') {
           this.invalidateStats();
           this.scheduleStatsRefresh();
+          this.refreshCardsForFile(file);
         }
       }),
     );
@@ -664,6 +710,15 @@ export class JournalCaptureView extends ItemView {
       window.clearTimeout(this.searchDebounceTimer);
       this.searchDebounceTimer = null;
     }
+    if (this.cardsSearchTimer !== null) {
+      window.clearTimeout(this.cardsSearchTimer);
+      this.cardsSearchTimer = null;
+    }
+    this.cardsTypesEl = null;
+    this.cardsCountEl = null;
+    this.cardsListEl = null;
+    this.cardsMoreEl = null;
+    this.cardBodies.clear();
     if (this.intersectionObs) {
       this.intersectionObs.disconnect();
       this.intersectionObs = null;
@@ -723,10 +778,20 @@ export class JournalCaptureView extends ItemView {
       this.toggleTimelineMode('favorites');
     });
 
+    // 卡片 — the card box. Same shape as favorites: an inline sub-mode of the
+    // capture pane, re-click returns to the daily timeline.
+    this.cardsTabBtn = this.makeTabBtn('sticky-note', t('tab.cards'), false);
+    this.cardsTabBtn.addClass('jp-cards-tab');
+    this.containerEl.toggleClass('jp-cards-disabled', !this.plugin.settings.cardsEnabled);
+    this.cardsTabBtn.addEventListener('click', () => {
+      if (this.currentTab !== 'capture') this.switchTab('capture', { skipCaptureRebuild: true });
+      this.toggleTimelineMode('cards');
+    });
+
     this.statsTabBtn = this.makeTabBtn('bar-chart-2', t('tab.stats'), false);
     this.statsTabBtn.addEventListener('click', () => this.switchTab('stats'));
     // Desktop opens these detail views from their own cards, not a tab list.
-    for (const button of [this.reviewTabBtn, this.favoritesTabBtn, this.statsTabBtn]) {
+    for (const button of [this.reviewTabBtn, this.favoritesTabBtn, this.cardsTabBtn, this.statsTabBtn]) {
       button.addClass('jp-workspace-card-link');
     }
 
@@ -804,6 +869,7 @@ export class JournalCaptureView extends ItemView {
     setActive(this.searchTabBtn, !isStats && this.timelineMode === 'search');
     setActive(this.desktopSearchBtn, !isStats && this.timelineMode === 'search');
     setActive(this.favoritesTabBtn, !isStats && this.timelineMode === 'favorites');
+    setActive(this.cardsTabBtn, !isStats && this.timelineMode === 'cards');
     setActive(this.statsTabBtn, isStats);
   }
 
@@ -1076,7 +1142,7 @@ export class JournalCaptureView extends ItemView {
     const mode = this.timelineMode;
     return {
       tab: this.currentTab,
-      mode: mode === 'tag' || mode === 'date' || mode === 'favorites' ? mode : 'daily',
+      mode: mode === 'tag' || mode === 'date' || mode === 'favorites' || mode === 'cards' ? mode : 'daily',
       tag: mode === 'tag' ? this.activeTagFilter : null,
       date: mode === 'date' && this.activeDate ? this.activeDate.format('YYYY-MM-DD') : null,
       filter: this.entryFilter,
@@ -1118,6 +1184,8 @@ export class JournalCaptureView extends ItemView {
       if (now.mode !== 'date' || now.date !== next.date) this.showDate(moment(next.date, 'YYYY-MM-DD'));
     } else if (next.mode === 'favorites') {
       if (now.mode !== 'favorites') this.setTimelineMode('favorites');
+    } else if (next.mode === 'cards' && this.plugin.settings.cardsEnabled) {
+      if (now.mode !== 'cards') this.setTimelineMode('cards');
     }
   }
 
@@ -2348,7 +2416,8 @@ export class JournalCaptureView extends ItemView {
    * the other replaces the current snapshot mode. In review mode, re-clicking
    * the dice re-rolls to another random day.
    */
-  private toggleTimelineMode(mode: 'search' | 'review' | 'favorites') {
+  private toggleTimelineMode(mode: 'search' | 'review' | 'favorites' | 'cards') {
+    if (mode === 'cards' && !this.plugin.settings.cardsEnabled) return;
     if (this.timelineMode === mode) {
       if (mode === 'review') {
         void this.loadReview();
@@ -2361,7 +2430,7 @@ export class JournalCaptureView extends ItemView {
   }
 
   /** Transition the capture timeline into `mode`, replacing any prior one. */
-  private setTimelineMode(mode: 'daily' | 'search' | 'tag' | 'review' | 'favorites' | 'date') {
+  private setTimelineMode(mode: 'daily' | 'search' | 'tag' | 'review' | 'favorites' | 'date' | 'cards') {
     const prev = this.timelineMode;
     this.timelineMode = mode;
     this.syncReviewChrome();
@@ -2376,6 +2445,8 @@ export class JournalCaptureView extends ItemView {
     this.updateTabBtnStates();
     this.syncFilterUi();
     this.saveViewState();
+    // On the Cards tab, what is typed is a card.
+    if (prev !== mode) this.composer?.followCardsTab(mode === 'cards');
 
     if (prev === 'search' && this.searchDebounceTimer !== null) {
       window.clearTimeout(this.searchDebounceTimer);
@@ -2428,6 +2499,11 @@ export class JournalCaptureView extends ItemView {
       this.exhausted = true;
       this.loadingMore = false;
       void this.loadDate();
+    } else if (mode === 'cards') {
+      // cards — the card box, paginated by its own "show more"
+      this.exhausted = true;
+      this.loadingMore = false;
+      void this.loadCards();
     } else {
       // favorites — flat list of favorited entries, no infinite scroll
       this.exhausted = true;
@@ -2677,9 +2753,9 @@ export class JournalCaptureView extends ItemView {
       await this.loadMoreFilteredScan();
       return;
     }
-    if (this.timelineMode === 'review' || this.timelineMode === 'favorites') {
-      // Review renders a single random day; favorites a flat list — nothing
-      // to load incrementally.
+    if (this.timelineMode === 'review' || this.timelineMode === 'favorites' || this.timelineMode === 'cards') {
+      // Review renders a single random day; favorites a flat list; cards their
+      // own paginated box — nothing to load incrementally.
       this.exhausted = true;
       return;
     }
@@ -3449,6 +3525,321 @@ export class JournalCaptureView extends ItemView {
         }
       }
     }
+  }
+
+  // ── Card box ────────────────────────────────────────────────────────────
+
+  /**
+   * Render the card box: every card in the card folder, newest first, with a
+   * search box and a type filter. The index is built from Obsidian's metadata
+   * cache — no file is read for the list itself; bodies are read only for the
+   * rows on screen and for a body search.
+   */
+  private async loadCards(refresh = false): Promise<void> {
+    const version = ++this.cardsVersion;
+    const folder = (this.plugin.settings.cardFolder ?? '').trim().replace(/^\/+|\/+$/g, '') || 'Cards';
+    const files = this.app.vault.getMarkdownFiles().filter(file => isCardPath(file.path, folder));
+    const notes = files
+      .map(file => this.cardNoteFromCache(file))
+      .sort((a, b) => (a.sortKey < b.sortKey ? 1 : a.sortKey > b.sortKey ? -1 : 0));
+    if (version !== this.cardsVersion) return;
+    this.cardNotes = notes;
+
+    // A refresh keeps what the user is looking at: same board, same query.
+    if (refresh && this.cardsListEl) {
+      this.renderCards();
+      return;
+    }
+
+    this.disposeDays();
+    this.timelineEl.empty();
+    if (files.length === 0) {
+      const exists = this.app.vault.getAbstractFileByPath(folder) !== null;
+      this.renderTopLevelMessage(exists ? t('cards.empty') : t('cards.noFolder', { folder }));
+      return;
+    }
+
+    this.cardBodies.clear();
+    this.cardsQuery = '';
+    this.cardsType = '';
+    this.cardsMatches = null;
+    this.cardsSearching = false;
+    this.cardsShown = CARDS_PAGE_SIZE;
+    this.timelineEl.addClass('jp-timeline--board');
+    this.buildCardsBoard();
+    this.renderCards();
+  }
+
+  /** Keep the card box honest when a card is created, edited or removed. */
+  private refreshCardsForFile(file: TFile): void {
+    if (this.timelineMode !== 'cards') return;
+    const folder = (this.plugin.settings.cardFolder ?? '').trim().replace(/^\/+|\/+$/g, '') || 'Cards';
+    if (!isCardPath(file.path, folder)) return;
+    this.cardBodies.delete(file.path);
+    void this.loadCards(true);
+  }
+
+  /** One index entry, from the metadata cache only (zero IO). */
+  private cardNoteFromCache(file: TFile): CardNote & { sortKey: string } {
+    const cache = this.app.metadataCache.getFileCache(file);
+    const fm = (cache?.frontmatter ?? {}) as Record<string, unknown>;
+    const { id, title } = parseCardBaseName(file.basename);
+    const text = (value: unknown): string =>
+      typeof value === 'string' ? value : value instanceof Date ? value.toISOString() : '';
+    const tags = Array.isArray(fm.tags)
+      ? fm.tags.map(tag => String(tag).replace(/^#/, '')).filter(Boolean)
+      : typeof fm.tags === 'string' ? [fm.tags.replace(/^#/, '')] : [];
+    const links = [...new Set((cache?.links ?? []).map(link => link.link).filter(Boolean))];
+    const created = text(fm.created);
+    const daily = text(fm.daily);
+    return {
+      path: file.path,
+      id,
+      title,
+      type: text(fm.type),
+      tags,
+      source: text(fm.source),
+      created,
+      daily: /\d{4}-\d{2}-\d{2}/.exec(daily)?.[0] ?? null,
+      content: '',
+      links,
+      // Newest first: the written timestamp, then the id, then the file mtime.
+      sortKey: `${created || id || ''}|${String(file.stat.mtime).padStart(16, '0')}`,
+    };
+  }
+
+  private buildCardsBoard(): void {
+    const board = this.timelineEl.createDiv({ cls: 'jp-cards-board' });
+
+    const toolbar = board.createDiv({ cls: 'jp-cards-toolbar' });
+    const search = toolbar.createEl('input', {
+      cls: 'jp-cards-search',
+      attr: { type: 'text', placeholder: t('cards.searchPlaceholder') },
+    });
+    search.addEventListener('input', () => {
+      if (this.cardsSearchTimer !== null) window.clearTimeout(this.cardsSearchTimer);
+      this.cardsSearchTimer = window.setTimeout(() => {
+        this.cardsSearchTimer = null;
+        void this.runCardsSearch(search.value.trim());
+      }, 300);
+    });
+    this.cardsTypesEl = toolbar.createDiv({ cls: 'jp-cards-types' });
+    this.cardsCountEl = board.createDiv({ cls: 'jp-cards-count' });
+    this.cardsListEl = board.createDiv({ cls: 'jp-cards-list' });
+    this.cardsMoreEl = board.createEl('button', { cls: 'jp-cards-more', text: t('cards.loadMore') });
+    this.cardsMoreEl.addEventListener('click', () => {
+      this.cardsShown += CARDS_PAGE_SIZE;
+      this.renderCards();
+    });
+  }
+
+  /** Cards matching the type filter and the current query. */
+  private filteredCards(): Array<CardNote & { sortKey: string }> {
+    const query = this.cardsQuery.toLowerCase();
+    return this.cardNotes.filter(card => {
+      if (this.cardsType && card.type !== this.cardsType) return false;
+      if (query.length === 0) return true;
+      const fields = [card.title, card.id, card.type, card.source, ...card.tags, ...card.links];
+      if (fields.some(field => field.toLowerCase().includes(query))) return true;
+      // The body is only known once it has been read (list rows, or a search).
+      if (this.cardsMatches !== null) return this.cardsMatches.has(card.path);
+      return (this.cardBodies.get(card.path) ?? '').toLowerCase().includes(query);
+    });
+  }
+
+  private renderCards(): void {
+    if (!this.cardsListEl) return;
+    this.renderCardTypes();
+
+    const filtered = this.filteredCards();
+    this.cardsCountEl?.setText(
+      this.cardsSearching ? t('cards.searching') : t('cards.count', { n: filtered.length }),
+    );
+    this.cardsListEl.empty();
+    if (filtered.length === 0) {
+      this.cardsListEl.createDiv({
+        cls: 'jp-cards-empty',
+        text: this.cardsQuery.length > 0 ? t('cards.none') : t('cards.empty'),
+      });
+      this.cardsMoreEl?.hide();
+      return;
+    }
+
+    const shown = filtered.slice(0, this.cardsShown);
+    for (const card of shown) this.renderCardRow(card);
+    this.cardsMoreEl?.toggle(filtered.length > shown.length);
+    void this.fillCardBodies(shown.map(card => card.path));
+  }
+
+  private renderCardTypes(): void {
+    if (!this.cardsTypesEl) return;
+    this.cardsTypesEl.empty();
+    const types = [...new Set([
+      ...(this.plugin.settings.cardTypes ?? []),
+      ...this.cardNotes.map(card => card.type).filter(type => type.length > 0),
+    ])];
+    const host = this.cardsTypesEl;
+    const chip = (label: string, value: string): void => {
+      const button = host.createEl('button', {
+        cls: `jp-cards-type${this.cardsType === value ? ' is-active' : ''}`,
+        text: label,
+        attr: { type: 'button', 'aria-pressed': String(this.cardsType === value) },
+      });
+      button.addEventListener('click', () => {
+        this.cardsType = this.cardsType === value ? '' : value;
+        this.cardsShown = CARDS_PAGE_SIZE;
+        this.renderCards();
+      });
+    };
+    chip(t('cards.typeAll'), '');
+    for (const type of types) chip(cardTypeLabel(type), type);
+  }
+
+  private renderCardRow(card: CardNote & { sortKey: string }): void {
+    const list = this.cardsListEl;
+    if (!list) return;
+    const row = list.createDiv({ cls: 'jp-card-row' });
+    row.setAttr('data-path', card.path);
+
+    const head = row.createDiv({ cls: 'jp-card-row-head' });
+    head.createSpan({ cls: 'jp-card-row-title', text: card.title || card.id });
+    if (card.type) head.createSpan({ cls: 'jp-card-row-type', text: cardTypeLabel(card.type) });
+    head.createSpan({ cls: 'jp-card-row-date', text: card.created.replace('T', ' ') });
+
+    const actions = head.createDiv({ cls: 'jp-card-row-actions' });
+    const open = actions.createEl('button', {
+      cls: 'clickable-icon',
+      attr: { type: 'button', 'aria-label': t('cards.open'), title: t('cards.open') },
+    });
+    setIcon(open, 'file-text');
+    open.addEventListener('click', evt => {
+      evt.stopPropagation();
+      void this.openCardFile(card.path);
+    });
+    const copy = actions.createEl('button', {
+      cls: 'clickable-icon',
+      attr: { type: 'button', 'aria-label': t('cards.copyLink'), title: t('cards.copyLink') },
+    });
+    setIcon(copy, 'link');
+    copy.addEventListener('click', evt => {
+      evt.stopPropagation();
+      void this.copyCardLink(card.path);
+    });
+
+    if (card.source) {
+      row.createDiv({ cls: 'jp-card-row-source', text: card.source });
+    }
+    const snippet = row.createDiv({ cls: 'jp-card-row-snippet' });
+    const body = this.cardBodies.get(card.path);
+    if (body !== undefined) snippet.setText(this.cardSnippet(body));
+
+    if (card.tags.length > 0 || card.links.length > 0) {
+      const foot = row.createDiv({ cls: 'jp-card-row-foot' });
+      for (const tag of card.tags) foot.createSpan({ cls: 'jp-card-tag', text: `#${tag}` });
+      if (card.links.length > 0) {
+        foot.createSpan({ cls: 'jp-card-links-count', text: t('cards.links', { n: card.links.length }) });
+      }
+    }
+
+    row.addEventListener('click', () => void this.openCardFile(card.path));
+  }
+
+  /** First lines of the card body, as plain text. */
+  private cardSnippet(body: string, max = 160): string {
+    const text = body
+      .replace(/!\[\[[^\]]*\]\]/g, '')
+      .replace(/\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g, (_m, target: string, alias?: string) => alias ?? target)
+      .replace(/[#>*_`~]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return text.length > max ? `${text.slice(0, max)}…` : text;
+  }
+
+  /** Read the bodies of the cards on screen so their snippets show up. */
+  private async fillCardBodies(paths: string[]): Promise<void> {
+    const version = this.cardsVersion;
+    const missing = paths.filter(path => !this.cardBodies.has(path));
+    for (const path of missing) {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile)) continue;
+      try {
+        const card = cardFromFile(file.path, await this.app.vault.cachedRead(file));
+        if (version !== this.cardsVersion) return;
+        this.cardBodies.set(path, card.content);
+        const snippet = this.cardsListEl?.querySelector<HTMLElement>(
+          `.jp-card-row[data-path="${CSS.escape(path)}"] .jp-card-row-snippet`,
+        );
+        snippet?.setText(this.cardSnippet(card.content));
+      } catch (err) {
+        console.error('[Journal Partner] card read failed', path, err);
+      }
+    }
+  }
+
+  /**
+   * Search card bodies. Metadata (title, type, source, tags, links) is matched
+   * instantly; bodies need a read, so the result arrives a moment later.
+   */
+  private async runCardsSearch(query: string): Promise<void> {
+    const version = this.cardsVersion;
+    this.cardsQuery = query;
+    this.cardsShown = CARDS_PAGE_SIZE;
+    if (query.length === 0) {
+      this.cardsMatches = null;
+      this.cardsSearching = false;
+      this.renderCards();
+      return;
+    }
+
+    const needle = query.toLowerCase();
+    // A metadata-only match can be rendered right away.
+    this.cardsMatches = new Set<string>();
+    this.cardsSearching = true;
+    this.renderCards();
+    for (const card of this.cardNotes) {
+      const file = this.app.vault.getAbstractFileByPath(card.path);
+      if (!(file instanceof TFile)) continue;
+      try {
+        let body = this.cardBodies.get(card.path);
+        if (body === undefined) {
+          body = cardFromFile(file.path, await this.app.vault.cachedRead(file)).content;
+          this.cardBodies.set(card.path, body);
+        }
+        if (version !== this.cardsVersion) return;
+        if (body.toLowerCase().includes(needle)) this.cardsMatches.add(card.path);
+      } catch (err) {
+        console.error('[Journal Partner] card search failed', card.path, err);
+      }
+    }
+    if (version !== this.cardsVersion) return;
+    this.cardsSearching = false;
+    this.renderCards();
+  }
+
+  private async openCardFile(path: string): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return;
+    await this.app.workspace.getLeaf(false).openFile(file, { active: true });
+  }
+
+  private async copyCardLink(path: string): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return;
+    try {
+      await navigator.clipboard.writeText(`[[${file.basename}]]`);
+      new Notice(t('cards.linkCopied'));
+    } catch (err) {
+      console.error('[Journal Partner] copy card link failed', err);
+    }
+  }
+
+  /** Command / context menu: open this view in card mode, ready to write. */
+  public beginCard(prefill: { content?: string; source?: string } = {}): void {
+    if (!this.plugin.settings.cardsEnabled) return;
+    if (this.currentTab !== 'capture') this.switchTab('capture', { skipCaptureRebuild: true });
+    if (this.timelineMode !== 'daily') this.restoreDailyMode();
+    this.composer?.beginCard(prefill);
+    this.focusInputOnOpen(true);
   }
 
   // ── Stats pane ──────────────────────────────────────────────────────────
@@ -4237,6 +4628,18 @@ export class JournalCaptureView extends ItemView {
 
 }
 
+/** One row of the related-card picker. */
+interface CardLinkCandidate {
+  /** What goes between `[[ ]]` — the shortest link Obsidian can resolve. */
+  link: string;
+  title: string;
+  /** Secondary line: type and date for a card, the folder for another note. */
+  meta: string;
+  basename: string;
+  extra: string;
+  recency: number;
+}
+
 /** The capture card owns its editor, draft, attachments and recording lifecycle. */
 class CaptureComposer extends Component {
   inputCardEl!: HTMLElement;
@@ -4246,6 +4649,36 @@ class CaptureComposer extends Component {
   private submitLabel!: HTMLSpanElement;
   private taskBtn!: HTMLButtonElement;
   private isTaskMode = false;
+  private submitIconEl!: HTMLElement;
+  // ── Card mode ──
+  // The same input writes either a journal entry (the default) or a card note:
+  // one Markdown file per idea. A two-way switch at the start of the action
+  // row flips the whole composer: the type chips slide in above the content,
+  // source / related slide in below it, and the card takes on the accent.
+  private modeSwitchEl!: HTMLElement;
+  private isCardMode = false;
+  /** Card mode was opened by the Cards tab rather than chosen — closes with it. */
+  private cardModeFromTab = false;
+  /** Task mode as it was when card mode hid the task button; restored on the way back. */
+  private taskModeBeforeCard = false;
+  /** The card's type: a pill in the top-right corner, level with the tags. */
+  private cardTypeBtn!: HTMLButtonElement;
+  private cardTypeLabelEl!: HTMLElement;
+  private cardType = '';
+  /** Collapsible strip below the content: source and related cards. */
+  private cardMetaEl!: HTMLElement;
+  private cardSourceEl!: HTMLInputElement;
+  /** Search box of the related-cards field; picked cards become chips. */
+  private cardLinksEl!: HTMLInputElement;
+  private cardLinksFieldEl!: HTMLElement;
+  private cardLinkChipsEl!: HTMLElement;
+  /** Related cards picked so far, as file base names. */
+  private cardLinks: string[] = [];
+  private cardLinkSuggestEl!: HTMLElement;
+  private cardLinkMatches: CardLinkCandidate[] = [];
+  private cardLinkIndex = 0;
+  /** Search the whole vault instead of only the card folder. Off until asked for. */
+  private cardLinkScopeVault = false;
   // Tag picker — opened from the "+" that follows the chips, so the card has
   // a single tag entry point at the top-left.
   private tagPickerEl!: HTMLElement;
@@ -4361,13 +4794,16 @@ class CaptureComposer extends Component {
     const inputWrapper = this.inputCardEl.createDiv({ cls: 'jp-capture-input-wrapper' });
     // Chips row + picker share one positioning context, so the picker drops
     // straight below the chips instead of below the whole input.
-    this.tagBarEl = inputWrapper.createDiv({ cls: 'jp-tag-bar' });
+    // Tags on the left; in card mode the type pill takes the top-right corner.
+    const headRow = inputWrapper.createDiv({ cls: 'jp-capture-head' });
+    this.tagBarEl = headRow.createDiv({ cls: 'jp-tag-bar' });
     this.tagChipsRowEl = this.tagBarEl.createDiv({ cls: 'jp-tag-chips' });
     this.resetSelectedTags();
 
     this.tagPickerEl = this.tagBarEl.createDiv({ cls: 'jp-tag-picker' });
     this.buildTagPickerItems();
     this.tagPickerEl.hide();
+    this.buildCardType(headRow);
 
     this.input = createCaptureInput(this.app, inputWrapper, this, {
       placeholder: t('capture.placeholder'),
@@ -4405,6 +4841,9 @@ class CaptureComposer extends Component {
       evt.stopPropagation();
       openImageLightbox(this.app, image, '');
     }, { capture: true });
+
+    // Where the idea came from and what it connects to, right under its words.
+    this.buildCardMeta(inputWrapper);
 
     // Pending-image strip — below the input, shows thumbnails of images
     // attached to the entry (links stay out of the text).
@@ -5002,6 +5441,9 @@ class CaptureComposer extends Component {
 
     const buttonRow = actions.createDiv({ cls: 'jp-capture-button-row' });
 
+    // Journal entry ⇄ card note — the first choice, so it leads the row.
+    this.buildModeSwitch(buttonRow);
+
     // Random-quote button — pulls one highlight from WeRead and inserts it
     // into the textarea (the "golden sentence" shortcut). Ctrl/Cmd+click (or
     // right-click) draws another line from the same book.
@@ -5120,14 +5562,454 @@ class CaptureComposer extends Component {
     this.submitBtn = actions.createEl('button', {
       cls: 'jp-capture-submit',
     });
-    const submitIcon = this.submitBtn.createSpan({ attr: { 'aria-hidden': 'true' } });
-    setIcon(submitIcon, 'send');
-    this.submitLabel = this.submitBtn.createSpan({ text: 'NOTE' });
+    this.submitIconEl = this.submitBtn.createSpan({ attr: { 'aria-hidden': 'true' } });
+    this.submitLabel = this.submitBtn.createSpan();
+    this.renderSubmitLabel();
     this.submitBtn.addEventListener('click', () => {
       void this.handleSubmit();
     });
 
     this.refreshSubmitState();
+  }
+
+  /**
+   * A strip that folds open in card mode. It stays in the layout (so it can
+   * animate) but is inert while closed: no tab stops, hidden from readers.
+   */
+  private createCardCollapse(parent: HTMLElement, cls: string): { outer: HTMLElement; inner: HTMLElement } {
+    const outer = parent.createDiv({ cls: `jp-card-collapse ${cls}` });
+    outer.setAttr('inert', '');
+    outer.setAttr('aria-hidden', 'true');
+    return { outer, inner: outer.createDiv({ cls: 'jp-card-collapse-inner' }) };
+  }
+
+  private setCardCollapseOpen(el: HTMLElement, open: boolean): void {
+    el.toggleClass('is-open', open);
+    if (open) {
+      el.removeAttribute('inert');
+      el.removeAttribute('aria-hidden');
+    } else {
+      el.setAttr('inert', '');
+      el.setAttr('aria-hidden', 'true');
+    }
+  }
+
+  /** Two-segment switch: journal entry or card note. */
+  private buildModeSwitch(parent: HTMLElement): void {
+    this.modeSwitchEl = parent.createDiv({
+      cls: 'jp-mode-switch',
+      attr: { role: 'radiogroup', 'aria-label': t('card.toggle') },
+    });
+    this.modeSwitchEl.createSpan({ cls: 'jp-mode-switch-thumb', attr: { 'aria-hidden': 'true' } });
+    const option = (card: boolean, icon: string, label: string): void => {
+      const btn = this.modeSwitchEl.createEl('button', {
+        cls: 'jp-mode-switch-option',
+        attr: { type: 'button', role: 'radio', 'aria-label': label, title: label },
+      });
+      btn.dataset.mode = card ? 'card' : 'note';
+      setIcon(btn, icon);
+      btn.addEventListener('click', evt => {
+        evt.stopPropagation();
+        if (this.isCardMode !== card) this.setCardMode(card);
+        // Switching mid-thought: keep typing where the caret was.
+        this.input.focus();
+      });
+    };
+    option(false, 'pencil', t('card.modeNote'));
+    option(true, 'sticky-note', t('card.modeCard'));
+    // Arrow keys move between the two options, as in any radio group.
+    this.registerDomEvent(this.modeSwitchEl, 'keydown', (evt: KeyboardEvent) => {
+      if (evt.key !== 'ArrowLeft' && evt.key !== 'ArrowRight') return;
+      evt.preventDefault();
+      this.setCardMode(evt.key === 'ArrowRight');
+      this.modeSwitchEl
+        .querySelector<HTMLElement>(`[data-mode="${this.isCardMode ? 'card' : 'note'}"]`)
+        ?.focus();
+    });
+    parent.createSpan({ cls: 'jp-capture-button-divider', attr: { 'aria-hidden': 'true' } });
+    this.syncModeSwitch();
+  }
+
+  private syncModeSwitch(): void {
+    this.modeSwitchEl.dataset.mode = this.isCardMode ? 'card' : 'note';
+    this.modeSwitchEl.querySelectorAll<HTMLElement>('.jp-mode-switch-option').forEach(btn => {
+      const checked = (btn.dataset.mode === 'card') === this.isCardMode;
+      btn.setAttr('aria-checked', String(checked));
+      btn.tabIndex = checked ? 0 : -1;
+    });
+  }
+
+  /** Type pill in the top-right corner; opens a menu of the configured types. */
+  private buildCardType(parent: HTMLElement): void {
+    this.cardTypeBtn = parent.createEl('button', {
+      cls: 'jp-card-type-pill',
+      attr: { type: 'button', 'aria-haspopup': 'menu', 'aria-label': t('card.type'), title: t('card.type') },
+    });
+    this.cardTypeLabelEl = this.cardTypeBtn.createSpan({ cls: 'jp-card-type-label' });
+    setIcon(this.cardTypeBtn.createSpan({ cls: 'jp-card-type-caret', attr: { 'aria-hidden': 'true' } }), 'chevron-down');
+    this.cardTypeBtn.addEventListener('click', evt => {
+      evt.stopPropagation();
+      const menu = new Menu();
+      for (const type of this.plugin.settings.cardTypes ?? []) {
+        menu.addItem(item => item
+          .setTitle(cardTypeLabel(type))
+          .setChecked(type === this.cardType)
+          .onClick(() => {
+            this.cardType = type;
+            this.syncCardType();
+            this.scheduleDraftSave();
+            this.input.focus();
+          }));
+      }
+      const rect = this.cardTypeBtn.getBoundingClientRect();
+      menu.showAtPosition({ x: rect.right, y: rect.bottom + 4, left: false });
+    });
+    this.syncCardType();
+  }
+
+  /** Keep the chosen type valid against the settings and show it on the pill. */
+  private syncCardType(): void {
+    const types = this.plugin.settings.cardTypes ?? [];
+    if (!types.includes(this.cardType)) this.cardType = types[0] ?? '';
+    this.cardTypeLabelEl.setText(this.cardType ? cardTypeLabel(this.cardType) : t('card.type'));
+  }
+
+  /** Source and related-card fields below the content, shown in card mode. */
+  private buildCardMeta(parent: HTMLElement): void {
+    const { outer, inner } = this.createCardCollapse(parent, 'jp-card-meta');
+    this.cardMetaEl = outer;
+
+    const sourceRow = inner.createEl('label', { cls: 'jp-card-meta-field' });
+    setIcon(sourceRow.createSpan({ cls: 'jp-card-meta-icon', attr: { 'aria-hidden': 'true' } }), 'quote');
+    this.cardSourceEl = sourceRow.createEl('input', {
+      cls: 'jp-card-source',
+      attr: { type: 'text', placeholder: t('card.sourcePlaceholder'), 'aria-label': t('card.source') },
+    });
+
+    // Related cards: chips for what is linked, a search box for adding more.
+    this.cardLinksFieldEl = inner.createDiv({ cls: 'jp-card-meta-field jp-card-links-field' });
+    setIcon(this.cardLinksFieldEl.createSpan({ cls: 'jp-card-meta-icon', attr: { 'aria-hidden': 'true' } }), 'link');
+    this.cardLinkChipsEl = this.cardLinksFieldEl.createDiv({ cls: 'jp-card-link-chips' });
+    this.cardLinksEl = this.cardLinksFieldEl.createEl('input', {
+      cls: 'jp-card-links',
+      attr: {
+        type: 'text',
+        placeholder: t('card.linksPlaceholder'),
+        'aria-label': t('card.links'),
+        autocomplete: 'off',
+      },
+    });
+    this.renderCardLinkChips();
+
+    // Suggestions live outside the folding strip (which clips its content), in
+    // the wrapper that every other popup of this card is positioned against.
+    this.cardLinkSuggestEl = parent.createDiv({ cls: 'jp-card-link-suggest' });
+    this.cardLinkSuggestEl.hide();
+    this.registerDomEvent(this.cardLinkSuggestEl, 'mousedown', evt => evt.preventDefault());
+
+    this.registerDomEvent(this.cardSourceEl, 'input', () => this.scheduleDraftSave());
+    this.registerDomEvent(this.cardLinksEl, 'input', () => this.refreshCardLinkSuggest());
+    this.registerDomEvent(this.cardLinksEl, 'focus', () => this.refreshCardLinkSuggest());
+    this.registerDomEvent(this.cardLinksEl, 'blur', () => this.hideCardLinkSuggest());
+    this.registerDomEvent(this.cardLinksEl, 'keydown', (evt: KeyboardEvent) => this.onCardLinkKey(evt));
+    // Enter in the source line submits, the same as the shortcut in the body.
+    this.registerDomEvent(this.cardSourceEl, 'keydown', (evt: KeyboardEvent) => {
+      if (evt.key !== 'Enter' || evt.isComposing) return;
+      evt.preventDefault();
+      void this.handleSubmit();
+    });
+  }
+
+  /** Notes that can be linked and are not yet, best match first. */
+  private findCardLinkCandidates(query: string): CardLinkCandidate[] {
+    const folder = (this.plugin.settings.cardFolder ?? '').trim();
+    const linked = new Set(this.cardLinks);
+    const all = this.cardLinkScopeVault;
+    const items: CardLinkCandidate[] = [];
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      const isCard = isCardPath(file.path, folder);
+      if (!all && !isCard) continue;
+      const link = this.app.metadataCache.fileToLinktext(file, '');
+      if (linked.has(link) || linked.has(file.basename)) continue;
+      if (isCard) {
+        const fm = this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+        const type = typeof fm?.type === 'string' ? fm.type : '';
+        const { id, title } = parseCardBaseName(file.basename);
+        const when = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(id);
+        items.push({
+          link,
+          basename: file.basename,
+          title: title || id,
+          meta: [type ? cardTypeLabel(type) : '', when ? `${when[2]}-${when[3]} ${when[4]}:${when[5]}` : '']
+            .filter(Boolean).join(' · '),
+          extra: [fm?.tags, fm?.source, type].flat().filter(v => typeof v === 'string').join(' '),
+          recency: file.stat.ctime,
+        });
+      } else {
+        const parent = file.parent?.path ?? '';
+        items.push({
+          link,
+          basename: file.basename,
+          title: file.basename,
+          meta: parent === '/' ? '' : parent,
+          extra: parent,
+          recency: file.stat.mtime,
+        });
+      }
+    }
+    return matchLinkCandidates(items, query, 8);
+  }
+
+  private refreshCardLinkSuggest(): void {
+    if (!this.isCardMode) return;
+    const query = this.cardLinksEl.value;
+    this.cardLinkMatches = this.findCardLinkCandidates(query);
+    this.cardLinkIndex = Math.min(this.cardLinkIndex, Math.max(0, this.cardLinkMatches.length - 1));
+    const box = this.cardLinkSuggestEl;
+    box.empty();
+
+    // Scope: the card folder, or — one switch away — the whole vault.
+    const head = box.createDiv({ cls: 'jp-card-link-head' });
+    head.createSpan({
+      cls: 'jp-card-link-scope',
+      text: this.cardLinkScopeVault ? t('card.scopeVault') : t('card.scopeCards'),
+    });
+    const toggle = head.createDiv({
+      cls: `checkbox-container jp-card-link-switch${this.cardLinkScopeVault ? ' is-enabled' : ''}`,
+      attr: {
+        role: 'switch',
+        'aria-checked': String(this.cardLinkScopeVault),
+        'aria-label': t('card.scopeSwitch'),
+        title: t('card.scopeSwitch'),
+      },
+    });
+    toggle.addEventListener('click', () => {
+      this.cardLinkScopeVault = !this.cardLinkScopeVault;
+      this.cardLinkIndex = 0;
+      this.cardLinksEl.focus();
+      this.refreshCardLinkSuggest();
+    });
+
+    if (this.cardLinkMatches.length === 0) {
+      box.createDiv({
+        cls: 'jp-card-link-empty',
+        text: query.trim().length > 0
+          ? t('card.linksNone')
+          : this.cardLinkScopeVault ? t('card.linksNoNotes') : t('card.linksNoCards'),
+      });
+    }
+    this.cardLinkMatches.forEach((item, index) => {
+      const row = box.createDiv({
+        cls: `jp-card-link-item${index === this.cardLinkIndex ? ' is-selected' : ''}`,
+      });
+      row.createDiv({ cls: 'jp-card-link-item-title', text: item.title });
+      if (item.meta) row.createDiv({ cls: 'jp-card-link-item-meta', text: item.meta });
+      row.addEventListener('click', () => this.addCardLink(item.link));
+      row.addEventListener('mousemove', () => {
+        if (this.cardLinkIndex === index) return;
+        this.cardLinkIndex = index;
+        this.refreshCardLinkSelection();
+      });
+    });
+
+    // A compact panel under the field it belongs to, inside the card.
+    box.show();
+    const field = this.cardLinksFieldEl;
+    const room = (box.offsetParent as HTMLElement | null)?.clientWidth ?? box.offsetWidth;
+    // The field is right-aligned, so the panel lines up with its right edge.
+    const left = Math.max(0, Math.min(field.offsetLeft + field.offsetWidth - box.offsetWidth, room - box.offsetWidth));
+    box.setCssProps({
+      top: `${field.offsetTop + field.offsetHeight + 4}px`,
+      left: `${left}px`,
+    });
+  }
+
+  private refreshCardLinkSelection(): void {
+    this.cardLinkSuggestEl.querySelectorAll('.jp-card-link-item').forEach((row, index) => {
+      row.toggleClass('is-selected', index === this.cardLinkIndex);
+    });
+  }
+
+  private hideCardLinkSuggest(): void {
+    this.cardLinkSuggestEl?.hide();
+    this.cardLinkIndex = 0;
+  }
+
+  private onCardLinkKey(evt: KeyboardEvent): void {
+    if (evt.isComposing) return;
+    const open = this.cardLinkSuggestEl.isShown() && this.cardLinkMatches.length > 0;
+    if (evt.key === 'ArrowDown' || evt.key === 'ArrowUp') {
+      if (!open) {
+        this.refreshCardLinkSuggest();
+      } else {
+        const step = evt.key === 'ArrowDown' ? 1 : -1;
+        const count = this.cardLinkMatches.length;
+        this.cardLinkIndex = (this.cardLinkIndex + step + count) % count;
+        this.refreshCardLinkSelection();
+      }
+      evt.preventDefault();
+    } else if (evt.key === 'Enter' || evt.key === 'Tab') {
+      const pick = open ? this.cardLinkMatches[this.cardLinkIndex] : undefined;
+      if (pick) {
+        evt.preventDefault();
+        this.addCardLink(pick.link);
+      } else if (evt.key === 'Enter') {
+        // Nothing to pick: a typed `[[name]]` still counts, otherwise ignore.
+        evt.preventDefault();
+        this.absorbTypedCardLinks();
+      }
+    } else if (evt.key === 'Escape' && open) {
+      evt.preventDefault();
+      evt.stopPropagation();
+      this.hideCardLinkSuggest();
+    } else if (evt.key === 'Backspace' && this.cardLinksEl.value.length === 0 && this.cardLinks.length > 0) {
+      // Backspace in an empty box takes back the last pick, like any chip input.
+      this.removeCardLink(this.cardLinks[this.cardLinks.length - 1]);
+    }
+  }
+
+  /** Turn `[[name]]` typed (or pasted) into the box into chips. */
+  private absorbTypedCardLinks(): void {
+    const typed = extractWikilinks(this.cardLinksEl.value);
+    if (typed.length === 0) return;
+    for (const name of typed) {
+      if (!this.cardLinks.includes(name)) this.cardLinks.push(name);
+    }
+    this.cardLinksEl.value = '';
+    this.renderCardLinkChips();
+    this.refreshCardLinkSuggest();
+    this.scheduleDraftSave();
+  }
+
+  private addCardLink(name: string): void {
+    if (!this.cardLinks.includes(name)) this.cardLinks.push(name);
+    this.cardLinksEl.value = '';
+    this.cardLinkIndex = 0;
+    this.renderCardLinkChips();
+    // Stay in the box: linking several cards in a row is the common case.
+    this.cardLinksEl.focus();
+    this.refreshCardLinkSuggest();
+    this.scheduleDraftSave();
+  }
+
+  private removeCardLink(name: string): void {
+    this.cardLinks = this.cardLinks.filter(link => link !== name);
+    this.renderCardLinkChips();
+    this.refreshCardLinkSuggest();
+    this.scheduleDraftSave();
+  }
+
+  private setCardLinks(names: string[]): void {
+    this.cardLinks = [...new Set(names)];
+    this.cardLinksEl.value = '';
+    this.renderCardLinkChips();
+  }
+
+  private renderCardLinkChips(): void {
+    this.cardLinkChipsEl.empty();
+    for (const name of this.cardLinks) {
+      // A link may carry a folder (`Notes/Idea`); the chip shows the note's name.
+      const { id, title } = parseCardBaseName(name.split('/').pop() ?? name);
+      const chip = this.cardLinkChipsEl.createSpan({ cls: 'jp-card-link-chip', attr: { title: name } });
+      chip.createSpan({ cls: 'jp-card-link-chip-text', text: title || id });
+      const remove = chip.createEl('button', {
+        cls: 'jp-card-link-chip-remove',
+        attr: { type: 'button', 'aria-label': t('card.linkRemove') },
+      });
+      setIcon(remove, 'x');
+      remove.addEventListener('click', evt => {
+        evt.stopPropagation();
+        this.removeCardLink(name);
+      });
+    }
+  }
+
+  /** Related cards as saved in a draft: `[[a]] [[b]]`. */
+  private cardLinksText(): string {
+    return this.cardLinks.map(name => `[[${name}]]`).join(' ');
+  }
+
+  private renderSubmitLabel(): void {
+    setIcon(this.submitIconEl, this.isCardMode ? 'sticky-note' : 'send');
+    this.submitLabel.setText(this.isCardMode ? t('card.submit') : 'NOTE');
+  }
+
+  /**
+   * Flip the composer between journal entry and card note. What was typed
+   * stays. Card and task are different kinds of entry, so the task button
+   * steps aside in card mode and its state comes back on the way out.
+   */
+  private setCardMode(enabled: boolean): void {
+    // Any switch other than the tab's own is the user's choice and sticks.
+    this.cardModeFromTab = false;
+    const changed = this.isCardMode !== enabled;
+    const leavingTags = this.modeDefaultTags();
+    this.isCardMode = enabled;
+    if (changed) {
+      // Each mode starts from its own tags; whatever the user picked stays.
+      this.selectedTags = swapDefaultTags(this.selectedTags, leavingTags, this.modeDefaultTags());
+      this.refreshTagChips();
+    }
+    if (changed && enabled) {
+      this.taskModeBeforeCard = this.isTaskMode;
+      if (this.isTaskMode) this.setTaskMode(false);
+    } else if (changed && this.taskModeBeforeCard) {
+      this.taskModeBeforeCard = false;
+      this.setTaskMode(true);
+    }
+    // Types may have been edited in settings since the last time.
+    if (enabled) this.syncCardType();
+    this.inputCardEl.toggleClass('is-card-mode', enabled);
+    this.setCardCollapseOpen(this.cardMetaEl, enabled);
+    if (!enabled) this.hideCardLinkSuggest();
+    this.syncModeSwitch();
+    this.input.setPlaceholder(enabled ? t('card.placeholder') : t('capture.placeholder'));
+    this.renderSubmitLabel();
+    this.refreshSubmitState();
+    this.scheduleDraftSave();
+  }
+
+  /**
+   * The Cards tab opens card mode, and leaving it closes it again — unless the
+   * user chose the mode themselves or has already started writing a card.
+   */
+  public followCardsTab(onTab: boolean): void {
+    if (this.disposed || !this.plugin.settings.cardsEnabled) return;
+    if (onTab) {
+      if (this.isCardMode) return;
+      this.setCardMode(true);
+      this.cardModeFromTab = true;
+      return;
+    }
+    if (!this.cardModeFromTab) return;
+    this.cardModeFromTab = false;
+    const started = this.input.getValue().trim().length > 0
+      || this.cardSourceEl.value.trim().length > 0
+      || this.cardLinks.length > 0
+      || this.pendingImages.length > 0;
+    if (this.isCardMode && !started) this.setCardMode(false);
+  }
+
+  /** Card notes were switched off while a card was being written: back to a plain entry. */
+  public refreshCardsEnabled(): void {
+    if (this.disposed || this.plugin.settings.cardsEnabled) return;
+    if (this.isCardMode) this.setCardMode(false);
+  }
+
+  /** The tags a new entry starts with in the current mode. */
+  private modeDefaultTags(card = this.isCardMode): string[] {
+    return (card ? this.plugin.settings.cardDefaultTags : this.plugin.settings.defaultTags) ?? [];
+  }
+
+  /** Enter card mode from outside (command palette, editor context menu). */
+  public beginCard(prefill: { content?: string; source?: string } = {}): void {
+    if (this.disposed || !this.plugin.settings.cardsEnabled) return;
+    this.setCardMode(true);
+    if (prefill.content && this.input.getValue().trim().length === 0) {
+      this.input.setValue(prefill.content);
+    }
+    if (prefill.source !== undefined) this.cardSourceEl.value = prefill.source;
+    this.input.focus();
   }
 
   /** Keep the task-mode value and its button presentation in sync. */
@@ -5731,11 +6613,12 @@ class CaptureComposer extends Component {
     this.draftStore = new CaptureDraftStore(resolveDraftStorage());
     // Anything autosaved by a previous session becomes a draft on offer: the
     // input starts empty, so nothing the user typed is at risk.
-    const defaults = this.plugin.settings.defaultTags ?? [];
+    // A card draft's own tags are the card defaults, an entry's the usual ones.
+    const defaultsOf = (draft: CaptureDraft): string[] => this.modeDefaultTags(draft.card?.mode === true);
     const stored = pendingDrafts(this.draftStore.promote());
-    this.draftPending = stored.filter(draft => !isRedundantDraft(draft, defaults));
+    this.draftPending = stored.filter(draft => !isRedundantDraft(draft, defaultsOf(draft)));
     // What is not worth offering must not come back on the next open either.
-    for (const draft of stored.filter(d => isRedundantDraft(d, defaults))) {
+    for (const draft of stored.filter(d => isRedundantDraft(d, defaultsOf(d)))) {
       this.draftStore.resolve(draft);
     }
     this.refreshDraftBanner();
@@ -5815,12 +6698,24 @@ class CaptureComposer extends Component {
       images,
       droppedImages,
       savedAt: Date.now(),
+      // Card fields only travel with a card: a journal draft must not come
+      // back as one.
+      ...(this.isCardMode
+        ? {
+          card: {
+            mode: true,
+            type: this.cardType,
+            source: this.cardSourceEl?.value ?? '',
+            links: this.cardLinksText(),
+          },
+        }
+        : {}),
     };
     if (isEmptyDraft(draft)) return null;
     // The tags the settings re-apply on their own are not content: a cleared
     // input with the default tags back would otherwise be saved after every
     // submit and offered again as an empty draft.
-    if (isRedundantDraft(draft, this.plugin.settings.defaultTags ?? [])) return null;
+    if (isRedundantDraft(draft, this.modeDefaultTags())) return null;
     return draft;
   }
 
@@ -5849,7 +6744,9 @@ class CaptureComposer extends Component {
         ? t('draft.banner', { n: chars, time })
         : images > 0
           ? t('draft.bannerImages', { n: images, time })
-          : t('draft.bannerTags', { time }),
+          : draft.card && (draft.card.source.trim() || draft.card.links.trim())
+            ? t('draft.bannerCardFields', { time })
+            : t('draft.bannerTags', { time }),
     });
     if (draft.droppedImages > 0) {
       body.createDiv({
@@ -5880,11 +6777,19 @@ class CaptureComposer extends Component {
       : draft.text;
     this.input.setValue(text);
 
+    // Card mode first: switching swaps the default tags, which must not
+    // remove tags the draft itself carries.
+    if (draft.card?.mode && this.plugin.settings.cardsEnabled) {
+      if (draft.card.type) this.cardType = draft.card.type;
+      this.setCardMode(true);
+      this.cardSourceEl.value = draft.card.source;
+      this.setCardLinks(extractWikilinks(draft.card.links));
+    }
     for (const tag of draft.tags) {
       if (!this.selectedTags.includes(tag)) this.selectedTags.push(tag);
     }
     this.refreshTagChips();
-    if (draft.taskMode) this.setTaskMode(true);
+    if (draft.taskMode && !this.isCardMode) this.setTaskMode(true);
 
     for (const img of draft.images) {
       const key = img.isRemote ? `r:${img.url}` : `l:${img.vaultPath ?? img.url}`;
@@ -6122,7 +7027,7 @@ class CaptureComposer extends Component {
    * otherwise the selection clears to nothing.
    */
   public resetSelectedTags() {
-    const defaults = (this.plugin.settings.defaultTags ?? []).filter(t => t.trim().length > 0);
+    const defaults = this.modeDefaultTags().filter(t => t.trim().length > 0);
     this.selectedTags = defaults.map(t => (t.startsWith('#') ? t : `#${t}`));
     this.refreshTagChips();
   }
@@ -6214,9 +7119,17 @@ class CaptureComposer extends Component {
     const raw = this.input.getValue();
     // An entry needs text, a selected tag, or pending images — any one makes
     // it a valid entry (e.g. a pure image or a note that's just `#log/code`).
-    if (raw.trim().length === 0 && this.selectedTags.length === 0 && this.pendingImages.length === 0) return;
+    // A card is stricter: it is one idea, so it needs words (or a picture).
+    if (this.isCardMode) {
+      if (raw.trim().length === 0 && this.pendingImages.length === 0) {
+        new Notice(t('card.empty'));
+        return;
+      }
+    } else if (raw.trim().length === 0 && this.selectedTags.length === 0 && this.pendingImages.length === 0) {
+      return;
+    }
 
-    if (!appHasDailyNotesPluginLoaded()) {
+    if (!this.isCardMode && !appHasDailyNotesPluginLoaded()) {
       new Notice(t('notice.dailyNotesRequired'));
       return;
     }
@@ -6224,26 +7137,9 @@ class CaptureComposer extends Component {
     this.submitting = true;
     this.submitBtn.disabled = true;
     this.submitBtn.addClass('jp-capture-submit--disabled');
-    this.submitLabel.setText(t('capture.submitting'));
+    this.submitLabel.setText(this.isCardMode ? t('card.submitting') : t('capture.submitting'));
 
     try {
-      // Selected tags are prepended to the entry's text here (and only here),
-      // so the textarea stays clean while composing and the tags render at the
-      // very front of the timeline entry (`- HH:MM #log/fitness 内容`).
-      const tagsPrefix = this.selectedTags.length > 0
-        ? `${this.selectedTags.join(' ')} `
-        : '';
-
-      // Format entry based on mode
-      let text: string;
-      if (this.isTaskMode) {
-        // Task format: "[ ] tags text" — writeToTodayJournal will add the
-        // "- HH:MM" prefix. Tags go AFTER the checkbox so task detection in
-        // writeToTodayJournal still sees the leading "[ ]" marker.
-        text = `[ ] ${tagsPrefix}${raw}`;
-      } else {
-        text = `${tagsPrefix}${raw}`;
-      }
       // Images append at the END of the entry, after all text. Locally-picked
       // files that weren't saved yet are written to the vault here.
       const imageMarkdowns: string[] = [];
@@ -6255,19 +7151,57 @@ class CaptureComposer extends Component {
           imageMarkdowns.push(img.markdown);
         }
       }
-      const ok = await this.plugin.writeToTodayJournal(
-        text,
-        undefined,
-        undefined,
-        imageMarkdowns,
-      );
-      if (!ok || this.disposed) return;
+
+      if (this.isCardMode) {
+        const content = [raw.trim(), ...imageMarkdowns].filter(Boolean).join('\n\n');
+        // A `[[name]]` still sitting in the search box was meant as a link.
+        this.absorbTypedCardLinks();
+        const file = await this.plugin.createCard({
+          type: this.cardType,
+          tags: [...this.selectedTags],
+          source: this.cardSourceEl.value,
+          links: [...this.cardLinks],
+          content,
+        });
+        if (!file || this.disposed) return;
+        new Notice(t('card.created', { name: file.basename }));
+      } else {
+        // Selected tags are prepended to the entry's text here (and only here),
+        // so the textarea stays clean while composing and the tags render at the
+        // very front of the timeline entry (`- HH:MM #log/fitness 内容`).
+        const tagsPrefix = this.selectedTags.length > 0
+          ? `${this.selectedTags.join(' ')} `
+          : '';
+
+        // Format entry based on mode
+        let text: string;
+        if (this.isTaskMode) {
+          // Task format: "[ ] tags text" — writeToTodayJournal will add the
+          // "- HH:MM" prefix. Tags go AFTER the checkbox so task detection in
+          // writeToTodayJournal still sees the leading "[ ]" marker.
+          text = `[ ] ${tagsPrefix}${raw}`;
+        } else {
+          text = `${tagsPrefix}${raw}`;
+        }
+        const ok = await this.plugin.writeToTodayJournal(
+          text,
+          undefined,
+          undefined,
+          imageMarkdowns,
+        );
+        if (!ok || this.disposed) return;
+      }
 
       this.input.clear();
       this.lastQuoteRange = null;
       // The panel showed the previous entry's selection — start the next one clean.
       if (this.tagPickerActive) this.toggleTagPicker();
       this.resetSelectedTags();
+      if (this.isCardMode) {
+        // Source and related cards belong to the card just written.
+        this.cardSourceEl.value = '';
+        this.setCardLinks([]);
+      }
       // Free object URLs for any deferred local images (already saved above).
       for (const img of this.pendingImages) {
         if (img.previewUrl) URL.revokeObjectURL(img.previewUrl);
@@ -6285,7 +7219,7 @@ class CaptureComposer extends Component {
     } finally {
       this.submitting = false;
       if (!this.disposed) {
-        this.submitLabel.setText('NOTE');
+        this.renderSubmitLabel();
         this.refreshSubmitState();
       }
     }

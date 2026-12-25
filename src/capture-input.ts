@@ -14,7 +14,7 @@
  */
 
 import { App, Component, Editor, Modifier, Scope, TFile } from 'obsidian';
-import { Extension } from '@codemirror/state';
+import { Compartment, Extension } from '@codemirror/state';
 import { EditorView, ViewUpdate, placeholder as cmPlaceholder } from '@codemirror/view';
 
 /** Submit-shortcut setting values → modifiers held together with Enter. */
@@ -55,6 +55,8 @@ export interface CaptureInput {
   /** Empty the input and drop its undo history (after submit / clear). */
   clear(): void;
   focus(): void;
+  /** Swap the hint shown while the input is empty (e.g. when the mode changes). */
+  setPlaceholder(text: string): void;
   /**
    * Make this input the workspace's active editor without focusing it, so
    * plugins that insert into `workspace.activeEditor` (e.g. image uploaders
@@ -179,10 +181,12 @@ interface EditorHooks {
 function makeCaptureEditorClass(Base: InternalMarkdownEditorCtor) {
   return class CaptureMarkdownEditor extends Base {
     declare hooks: EditorHooks;
+    /** Holds the placeholder so it can change without rebuilding the state. */
+    readonly placeholderSlot = new Compartment();
 
     buildLocalExtensions(): Extension[] {
       const extensions = super.buildLocalExtensions();
-      extensions.push(cmPlaceholder(this.hooks.placeholder));
+      extensions.push(this.placeholderSlot.of(cmPlaceholder(this.hooks.placeholder)));
       extensions.push(EditorView.domEventHandlers({
         focus: () => { this.hooks.onFocus(); },
         blur: () => { this.hooks.onBlur(); },
@@ -197,11 +201,13 @@ function makeCaptureEditorClass(Base: InternalMarkdownEditorCtor) {
   };
 }
 
+type CaptureMarkdownEditor = InstanceType<ReturnType<typeof makeCaptureEditorClass>>;
+
 class EmbeddedMarkdownInput implements CaptureInput {
   readonly el: HTMLElement;
   readonly nativeSuggest = true;
   private readonly app: App;
-  private readonly editor: InternalMarkdownEditor;
+  private readonly editor: CaptureMarkdownEditor;
   private readonly ownerInfo: EditorOwner;
   private readonly options: CaptureInputOptions;
   /** Set while we dispatch our own changes, so onChange reports userEdit=false. */
@@ -285,6 +291,14 @@ class EmbeddedMarkdownInput implements CaptureInput {
 
   focus(): void {
     this.editor.focus();
+  }
+
+  setPlaceholder(text: string): void {
+    // `clear()` rebuilds the state from the hooks, so keep them in step too.
+    this.editor.hooks.placeholder = text;
+    this.editor.cm.dispatch({
+      effects: this.editor.placeholderSlot.reconfigure(cmPlaceholder(text)),
+    });
   }
 
   markActive(): void {
@@ -421,6 +435,10 @@ class TextareaInput implements CaptureInput {
 
   focus(): void {
     this.el.focus();
+  }
+
+  setPlaceholder(text: string): void {
+    this.el.placeholder = text;
   }
 
   markActive(): void {}

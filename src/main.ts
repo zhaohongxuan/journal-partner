@@ -56,6 +56,17 @@ import {
   getTimestampRanges,
 } from './section';
 import { CAPTURE_VIEW_TYPE, HOME_VIEW_TYPE, JournalCaptureView, JournalHomeView } from './capture-view';
+import {
+  buildCardMarkdown,
+  cardDay,
+  cardFileName,
+  cardFileNameWithSuffix,
+  cardId,
+  cardTraceText,
+  normalizeCardTags,
+  sanitizeCardKeyword,
+  parseTagList,
+} from './cards';
 import { MentionSuggest } from './mention-suggest';
 import { HABIT_ICON_CHOICES, makeHabit } from './habits';
 import { clearQuoteMemo } from './quotes';
@@ -117,6 +128,16 @@ export default class JournalPartnerPlugin extends Plugin {
       name: t('cmd.openHome'),
       callback: () => void this.activateHomeView(),
     });
+    this.addCommand({
+      id: 'new-card',
+      name: t('cmd.newCard'),
+      // Hidden from the palette while card notes are switched off.
+      checkCallback: (checking: boolean) => {
+        if (!this.settings.cardsEnabled) return false;
+        if (!checking) void this.beginCard();
+        return true;
+      },
+    });
     this.addRibbonIcon('feather', 'Journal Partner', () => void this.openDefaultView());
 
     // ── Editor context menu: add selection to today's Journal ──
@@ -124,7 +145,7 @@ export default class JournalPartnerPlugin extends Plugin {
     // clutter the menu during normal editing. Writes through the same
     // `writeToTodayJournal` path used by the sidebar and URL protocol handler.
     this.registerEvent(
-      this.app.workspace.on('editor-menu', (menu: Menu, editor: Editor) => {
+      this.app.workspace.on('editor-menu', (menu: Menu, editor: Editor, info) => {
         const selection = editor.getSelection().trim();
         if (selection.length === 0) return;
         menu.addItem(item =>
@@ -132,6 +153,16 @@ export default class JournalPartnerPlugin extends Plugin {
             .setTitle(t('cmd.addSelectionToJournal'))
             .setIcon('feather')
             .onClick(() => void this.addSelectionToJournal(selection)),
+        );
+        if (!this.settings.cardsEnabled) return;
+        menu.addItem(item =>
+          item
+            .setTitle(t('cmd.selectionToCard'))
+            .setIcon('sticky-note')
+            .onClick(() => void this.beginCard({
+              content: selection,
+              source: info?.file?.basename ?? '',
+            })),
         );
       }),
     );
@@ -332,6 +363,79 @@ export default class JournalPartnerPlugin extends Plugin {
     const preview = previewSrc.slice(0, 20);
     const ellip = previewSrc.length > 20 ? '…' : '';
     new Notice(t('notice.selectionCaptured', { preview, ellipsis: ellip }));
+  }
+
+  // ── Card notes ───────────────────────────────────────────────────────────
+
+  /**
+   * Create one card file: `<cardFolder>/<YYYYMMDD-HHmm keyword>.md`.
+   *
+   * A card is a file of its own, never a journal entry — the journal only gets
+   * a one-line trace pointing at it (when `cardTraceInJournal` is on), so the
+   * timeline keeps recording what happened while the card stays atomic.
+   *
+   * @returns the created file, or null when the write failed.
+   */
+  async createCard(input: {
+    type: string;
+    tags: string[];
+    source: string;
+    links: string[];
+    content: string;
+  }): Promise<TFile | null> {
+    const content = input.content.trim();
+    if (content.length === 0) return null;
+
+    const folder = (this.settings.cardFolder ?? '').trim().replace(/^\/+|\/+$/g, '') || 'Cards';
+    const now = new Date();
+    const id = cardId(now);
+    const keyword = sanitizeCardKeyword(content);
+    try {
+      const tags = normalizeCardTags(input.tags);
+      await this.ensureCardFolder(folder);
+      let path = `${folder}/${cardFileName(id, keyword)}`;
+      // Two cards in the same minute would otherwise collide.
+      for (let suffix = 2; this.app.vault.getAbstractFileByPath(path); suffix++) {
+        path = `${folder}/${cardFileNameWithSuffix(id, keyword, suffix)}`;
+      }
+      const file = await this.app.vault.create(path, buildCardMarkdown({
+        type: input.type,
+        tags,
+        source: input.source,
+        links: input.links,
+        content,
+        created: now,
+        daily: cardDay(now),
+      }));
+      if (this.settings.cardTraceInJournal) {
+        await this.writeToTodayJournal(cardTraceText(file.basename, tags));
+      }
+      return file;
+    } catch (err) {
+      console.error('[Journal Partner] createCard failed', err);
+      new Notice(t('card.failed', { msg: err instanceof Error ? err.message : String(err) }));
+      return null;
+    }
+  }
+
+  /** Create `folder` and any missing parents. */
+  private async ensureCardFolder(folder: string): Promise<void> {
+    let current = '';
+    for (const part of folder.split('/').filter(Boolean)) {
+      current = current ? `${current}/${part}` : part;
+      if (!this.app.vault.getAbstractFileByPath(current)) await this.app.vault.createFolder(current);
+    }
+  }
+
+  /** Open a capture view in card mode, optionally prefilled from a selection. */
+  async beginCard(prefill: { content?: string; source?: string } = {}): Promise<void> {
+    if (!this.settings.cardsEnabled) return;
+    await this.openDefaultView();
+    window.setTimeout(() => {
+      for (const leaf of this.captureLeaves()) {
+        (leaf.view as JournalCaptureView | undefined)?.beginCard?.(prefill);
+      }
+    }, 150);
   }
 
   /**
@@ -666,6 +770,25 @@ export default class JournalPartnerPlugin extends Plugin {
     this.settings.timestampFormatHistory = getTimestampFormats(this.settings);
     if (typeof this.settings.openOnStartup !== 'boolean') this.settings.openOnStartup = false;
     if (this.settings.desktopOpenTarget !== 'home') this.settings.desktopOpenTarget = 'sidebar';
+    // Cards: a folder that always resolves, and at least one type to pick.
+    if (typeof this.settings.cardsEnabled !== 'boolean') this.settings.cardsEnabled = DEFAULT_SETTINGS.cardsEnabled;
+    this.settings.cardDefaultTags = Array.isArray(this.settings.cardDefaultTags)
+      ? parseTagList(this.settings.cardDefaultTags.map(String).join(' '))
+      : [];
+    if (typeof this.settings.cardFolder !== 'string' || this.settings.cardFolder.trim().length === 0) {
+      this.settings.cardFolder = DEFAULT_SETTINGS.cardFolder;
+    }
+    if (!Array.isArray(this.settings.cardTypes) || this.settings.cardTypes.length === 0) {
+      this.settings.cardTypes = [...DEFAULT_SETTINGS.cardTypes];
+    } else {
+      this.settings.cardTypes = this.settings.cardTypes
+        .map(type => String(type).trim())
+        .filter(type => type.length > 0);
+      if (this.settings.cardTypes.length === 0) this.settings.cardTypes = [...DEFAULT_SETTINGS.cardTypes];
+    }
+    if (typeof this.settings.cardTraceInJournal !== 'boolean') {
+      this.settings.cardTraceInJournal = DEFAULT_SETTINGS.cardTraceInJournal;
+    }
     // Preserve STT for existing configured users; new installs start disabled.
     if (loaded?.sttEnabled === undefined) {
       this.settings.sttEnabled = Boolean(
@@ -735,6 +858,7 @@ export default class JournalPartnerPlugin extends Plugin {
         view.refreshQuoteButton();
         view.refreshLayoutNow();
         view.applyTimelineTheme();
+        view.refreshCardsEnabled();
       }
     });
   }
@@ -2011,6 +2135,67 @@ class JournalPartnerSettingTab extends PluginSettingTab {
           this.plugin.settings.desktopOpenTarget = value === 'home' ? 'home' : 'sidebar';
           await this.plugin.saveSettings();
         }));
+
+    // ── Card notes ─────────────────────────────────────────────────────────
+    // One group: the master switch always shows, the rest only while it is on.
+    const cards = this.createSettingsDetails(containerEl, 'cards', t('settings.heading.cards'));
+
+    new Setting(cards)
+      .setName(t('settings.cardsEnabled'))
+      .setDesc(t('settings.cardsEnabledDesc'))
+      .addToggle(toggle => toggle
+        .setValue(this.plugin.settings.cardsEnabled)
+        .onChange(async (value: boolean) => {
+          this.plugin.settings.cardsEnabled = value;
+          await this.plugin.saveSettings();
+          // Show / hide the rest of the group.
+          this.display();
+        }));
+
+    if (this.plugin.settings.cardsEnabled) {
+      new Setting(cards)
+        .setName(t('settings.cardFolder'))
+        .setDesc(t('settings.cardFolderDesc'))
+        .addText(text => text
+          .setPlaceholder(DEFAULT_SETTINGS.cardFolder)
+          .setValue(this.plugin.settings.cardFolder)
+          .onChange(async (value: string) => {
+            this.plugin.settings.cardFolder = value.trim() || DEFAULT_SETTINGS.cardFolder;
+            await this.plugin.saveSettings();
+          }));
+
+      new Setting(cards)
+        .setName(t('settings.cardTypes'))
+        .setDesc(t('settings.cardTypesDesc'))
+        .addText(text => text
+          .setValue(this.plugin.settings.cardTypes.join(', '))
+          .onChange(async (value: string) => {
+            const types = value.split(',').map(type => type.trim()).filter(type => type.length > 0);
+            this.plugin.settings.cardTypes = types.length > 0 ? types : [...DEFAULT_SETTINGS.cardTypes];
+            await this.plugin.saveSettings();
+          }));
+
+      new Setting(cards)
+        .setName(t('settings.cardTags'))
+        .setDesc(t('settings.cardTagsDesc'))
+        .addText(text => text
+          .setPlaceholder('#card')
+          .setValue(this.plugin.settings.cardDefaultTags.join(' '))
+          .onChange(async (value: string) => {
+            this.plugin.settings.cardDefaultTags = parseTagList(value);
+            await this.plugin.saveSettings();
+          }));
+
+      new Setting(cards)
+        .setName(t('settings.cardTrace'))
+        .setDesc(t('settings.cardTraceDesc'))
+        .addToggle(toggle => toggle
+          .setValue(this.plugin.settings.cardTraceInJournal)
+          .onChange(async (value: boolean) => {
+            this.plugin.settings.cardTraceInJournal = value;
+            await this.plugin.saveSettings();
+          }));
+    }
 
     // ── Wide-screen side panel ────────────────────────────────────────────
     new Setting(containerEl)

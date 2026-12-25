@@ -29,6 +29,15 @@ export interface DraftImage {
   vaultPath?: string;
 }
 
+export interface CardDraftFields {
+  /** True while the composer was writing a card rather than a journal entry. */
+  mode: boolean;
+  type: string;
+  source: string;
+  /** Related cards as `[[name]]` links separated by spaces. */
+  links: string;
+}
+
 export interface CaptureDraft {
   text: string;
   /** Selected tag chips, in order, each with its leading `#`. */
@@ -39,6 +48,8 @@ export interface CaptureDraft {
   /** Pending images that could not be saved (picked but never written). */
   droppedImages: number;
   savedAt: number;
+  /** Card-mode fields; absent when the composer was not in card mode. */
+  card?: CardDraftFields;
 }
 
 export interface DraftRecord {
@@ -64,7 +75,17 @@ export function emptyDraftRecord(): DraftRecord {
 /** True when a draft holds nothing worth keeping. */
 export function isEmptyDraft(draft: CaptureDraft | null | undefined): boolean {
   if (!draft) return true;
-  return draft.text.trim().length === 0 && draft.tags.length === 0 && draft.images.length === 0;
+  return draft.text.trim().length === 0
+    && draft.tags.length === 0
+    && draft.images.length === 0
+    && !hasCardContent(draft);
+}
+
+/** A card's own fields count as content: a source or a link alone is worth restoring. */
+function hasCardContent(draft: CaptureDraft): boolean {
+  const card = draft.card;
+  if (!card) return false;
+  return card.source.trim().length > 0 || card.links.trim().length > 0;
 }
 
 /**
@@ -76,6 +97,7 @@ export function isEmptyDraft(draft: CaptureDraft | null | undefined): boolean {
 export function isRedundantDraft(draft: CaptureDraft, defaultTags: readonly string[]): boolean {
   if (draft.text.trim().length > 0) return false;
   if (draft.images.length > 0 || draft.droppedImages > 0) return false;
+  if (hasCardContent(draft)) return false;
   const defaults = new Set(defaultTags.map(tag => (tag.startsWith('#') ? tag : `#${tag}`)));
   return draft.tags.every(tag => defaults.has(tag));
 }
@@ -124,7 +146,21 @@ export function sanitizeDraft(raw: unknown): CaptureDraft | null {
     droppedImages: dropped,
     savedAt,
   };
+  const card = sanitizeCardDraftFields(value.card);
+  if (card) draft.card = card;
   return isEmptyDraft(draft) ? null : draft;
+}
+
+/** Card-mode fields, or null when the saved draft had none. */
+function sanitizeCardDraftFields(raw: unknown): CardDraftFields | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const value = raw as Record<string, unknown>;
+  return {
+    mode: value.mode === true,
+    type: asString(value.type, 100),
+    source: asString(value.source, 500),
+    links: asString(value.links, 2000),
+  };
 }
 
 /** Parse whatever is in storage; anything unusable degrades to "no drafts". */
