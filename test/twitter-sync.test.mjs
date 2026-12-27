@@ -256,9 +256,10 @@ test('CRLF notes keep their line endings for inserted lines', () => {
 
 const noSleep = async () => {};
 
-test('timelineUrl always asks for with_replies and encodes the cursor', () => {
-  assert.equal(T.timelineUrl('hank_zhao'), 'https://api.fxtwitter.com/2/profile/hank_zhao/statuses?with_replies=true');
-  assert.match(T.timelineUrl('hank_zhao', 'a b+'), /&cursor=a%20b%2B$/);
+test('timelineUrl asks for the plain timeline (no with_replies) and encodes the cursor', () => {
+  assert.equal(T.timelineUrl('hank_zhao'), 'https://api.fxtwitter.com/2/profile/hank_zhao/statuses');
+  assert.match(T.timelineUrl('hank_zhao', 'a b+'), /statuses\?cursor=a%20b%2B$/);
+  assert.doesNotMatch(T.timelineUrl('hank_zhao', 'c'), /with_replies/);
 });
 
 test('fetchTimeline retries transient errors', async () => {
@@ -279,7 +280,7 @@ test('fetchTimeline gives up after repeated failures', async () => {
   await assert.rejects(T.fetchTimeline('hank_zhao', 0, { getJson, sleep: noSleep }), /HTTP 404/);
 });
 
-test('fetchTimeline pages back until a whole page is older than the target', async () => {
+test('fetchTimeline stops as soon as a page holds a post older than the target', async () => {
   const day = (d, id) => post(id, `2026-12-${d} 12:00`, 't');
   const pages = {
     first: { results: [day('27', 'a'), day('26', 'b')], cursor: { bottom: 'c1' } },
@@ -295,8 +296,34 @@ test('fetchTimeline pages back until a whole page is older than the target', asy
   const oldest = Date.parse('2026-12-25T00:00:00+08:00') / 1000;
   const out = await T.fetchTimeline('hank_zhao', oldest, { getJson, sleep: noSleep });
   assert.equal(out.complete, true);
-  assert.equal(urls.length, 3); // stops once page c2 is entirely older than the target
-  assert.deepEqual(out.posts.map(p => p.id), ['a', 'b', 'c', 'd', 'e']);
+  assert.equal(urls.length, 2); // page c1 already holds 12-24, so c2 is never requested
+  assert.deepEqual(out.posts.map(p => p.id), ['a', 'b', 'c', 'd']);
+});
+
+test('one page is enough when it already reaches back past the target day', async () => {
+  let n = 0;
+  const getJson = async () => {
+    n++;
+    return { results: [post('1', '2026-12-27 12:00', 'today'), post('2', '2026-12-23 12:00', 'older')], cursor: { bottom: 'next' } };
+  };
+  const out = await T.fetchTimeline('hank_zhao', T.dayStartLowerBound('2026-12-27'), { getJson, sleep: noSleep });
+  assert.equal(n, 1);
+  assert.equal(out.complete, true);
+});
+
+test('a repost carrying an old timestamp does not end paging early', () => {
+  const oldest = Date.parse('2026-12-25T00:00:00+08:00') / 1000;
+  const repost = post('9', '2026-12-01 10:00', 'old original', { author: { screen_name: 'other' }, reposted_by: { screen_name: 'hank_zhao' } });
+  const page = [post('1', '2026-12-27 12:00', 'a'), repost, post('2', '2026-12-26 12:00', 'b')];
+  assert.equal(T.pageReachesBefore(page, oldest), false);
+});
+
+test('an old pinned post at the top does not end paging early', () => {
+  const oldest = Date.parse('2026-12-25T00:00:00+08:00') / 1000;
+  const pinned = post('9', '2026-11-01 10:00', 'pinned');
+  const page = [pinned, post('1', '2026-12-27 12:00', 'a'), post('2', '2026-12-26 12:00', 'b')];
+  assert.equal(T.pageReachesBefore(page, oldest), false);
+  assert.equal(T.pageReachesBefore([...page, post('3', '2026-12-24 12:00', 'c')], oldest), true);
 });
 
 test('fetchTimeline reports incomplete when the page limit is hit before reaching the date', async () => {
@@ -343,4 +370,39 @@ test('clampSyncDays keeps the count within 1..14 and rejects junk', () => {
   assert.equal(T.clampSyncDays(2.6), 3);
   assert.equal(T.clampSyncDays('abc'), 1);
   assert.equal(T.clampSyncDays(undefined), 1);
+});
+
+test('fetchTimeline keeps the posts already loaded when a later page keeps failing', async () => {
+  let n = 0;
+  const getJson = async () => {
+    n++;
+    if (n === 1) return { results: [post('1', '2026-12-27 12:00', 'a')], cursor: { bottom: 'c1' } };
+    throw new Error('HTTP 500');
+  };
+  const out = await T.fetchTimeline('hank_zhao', 0, { getJson, sleep: noSleep });
+  assert.deepEqual(out.posts.map(p => p.id), ['1']);
+  assert.equal(out.complete, false);
+  assert.match(out.error.message, /HTTP 500/);
+  assert.equal(n, 1 + 3); // first page once, then three attempts on the failing page
+});
+
+test('a first page that keeps failing still throws', async () => {
+  let n = 0;
+  const getJson = async () => { n++; throw new Error('HTTP 404'); };
+  await assert.rejects(T.fetchTimeline('hank_zhao', 0, { getJson, sleep: noSleep }), /HTTP 404/);
+  assert.equal(n, 3);
+});
+
+test('onRetry is told which attempt is about to run', async () => {
+  let n = 0;
+  const seen = [];
+  const getJson = async () => {
+    n++;
+    if (n < 3) throw new Error('HTTP 500');
+    return { results: [], cursor: {} };
+  };
+  await T.fetchTimeline('hank_zhao', 0, {
+    getJson, sleep: noSleep, onRetry: (attempt, max) => seen.push([attempt, max]),
+  });
+  assert.deepEqual(seen, [[2, 3], [3, 3]]);
 });

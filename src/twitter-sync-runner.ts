@@ -13,6 +13,7 @@ import {
 
 import { t } from './i18n';
 import type { JournalPartnerSettings } from './section';
+import type { TimelineResult } from './twitter-sync';
 import {
   TWITTER_SYNCED_KEY,
   applyPostsToContent,
@@ -28,11 +29,22 @@ const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** One sync at a time: two overlapping runs would both write the same posts. */
 let busy = false;
 
+/** One request is abandoned after this long; FxTwitter's failures often take 6–8 s to arrive. */
+const REQUEST_TIMEOUT_MS = 12_000;
+
 async function getJson(url: string): Promise<unknown> {
-  // `throw: false` so we can report the HTTP status ourselves.
-  const res = await requestUrl({ url, throw: false });
-  if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
-  return res.json;
+  let timer: number | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => reject(new Error('timeout')), REQUEST_TIMEOUT_MS);
+  });
+  try {
+    // `throw: false` so we can report the HTTP status ourselves.
+    const res = await Promise.race([requestUrl({ url, throw: false }), timeout]);
+    if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+    return res.json;
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 /**
@@ -87,8 +99,22 @@ async function syncDates(
       return;
     }
 
-    new Notice(t('twitter.syncing', { date: labelOf(pending) }));
-    const { posts, complete } = await fetchTimeline(handle, dayStartLowerBound(pending[0]), { getJson });
+    // One notice that stays up and says what is happening, instead of a
+    // silent wait while the API is slow.
+    const label = labelOf(pending);
+    const progress = new Notice(t('twitter.syncing', { date: label }), 0);
+    let fetched: TimelineResult;
+    try {
+      fetched = await fetchTimeline(handle, dayStartLowerBound(pending[0]), {
+        getJson,
+        onRetry: (attempt, max) => {
+          progress.setMessage(t('twitter.retrying', { date: label, attempt, max }));
+        },
+      });
+    } finally {
+      progress.hide();
+    }
+    const { posts, complete, error } = fetched;
 
     let added = 0;
     let skipped = 0;
@@ -125,10 +151,11 @@ async function syncDates(
       }
     }
 
-    if (unmarked.length > 0) {
+    if (error) {
+      new Notice(t('twitter.partial', { msg: error.message, date: labelOf(unmarked.length > 0 ? unmarked : pending) }));
+    } else if (unmarked.length > 0) {
       new Notice(t('twitter.notReached', { date: labelOf(unmarked) }));
     }
-    const label = labelOf(pending);
     new Notice(
       added === 0 && skipped === 0
         ? t('twitter.nothing', { date: label })

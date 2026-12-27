@@ -42,7 +42,7 @@ const IMAGE_WIDTH_MULTI = 200;
 /** Longest quoted text kept in the journal; longer quotes are cut with an ellipsis. */
 export const QUOTE_MAX_CHARS = 200;
 const MAX_PAGES = 20;
-const MAX_ATTEMPTS = 4;
+const MAX_ATTEMPTS = 3;
 
 // ── Types (only the FxTwitter fields we read) ───────────────────────────────
 
@@ -184,15 +184,17 @@ export interface FetchDeps {
   getJson: (url: string) => Promise<unknown>;
   /** Injected so tests do not wait; defaults to a real timer. */
   sleep?: (ms: number) => Promise<void>;
+  /** Called before each retry, so the UI can say what is happening. */
+  onRetry?: (attempt: number, maxAttempts: number, err: unknown) => void;
 }
 
 const realSleep = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
 
 export function timelineUrl(handle: string, cursor?: string): string {
-  // `with_replies=true` is required: without it FxTwitter's timeline
-  // endpoint currently answers HTTP 500.
-  const base = `https://api.fxtwitter.com/2/profile/${encodeURIComponent(handle)}/statuses?with_replies=true`;
-  return cursor ? `${base}&cursor=${encodeURIComponent(cursor)}` : base;
+  // No `with_replies`: the plain timeline holds only the user's own posts, so
+  // one page reaches back several days instead of about one.
+  const base = `https://api.fxtwitter.com/2/profile/${encodeURIComponent(handle)}/statuses`;
+  return cursor ? `${base}?cursor=${encodeURIComponent(cursor)}` : base;
 }
 
 function parsePage(json: unknown): TimelinePage {
@@ -211,33 +213,63 @@ async function getPage(url: string, deps: FetchDeps): Promise<TimelinePage> {
       return parsePage(await deps.getJson(url));
     } catch (err) {
       lastErr = err;
-      if (attempt < MAX_ATTEMPTS) await sleep(1000 * attempt);
+      if (attempt < MAX_ATTEMPTS) {
+        deps.onRetry?.(attempt + 1, MAX_ATTEMPTS, err);
+        await sleep(1000 * attempt);
+      }
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error('request failed');
 }
 
 /**
+ * True when a page already holds a post from before `epoch`, so every later
+ * (older) page can be skipped: the timeline is newest-first.
+ *
+ * Two kinds of entries break the order and must not count: reposts (they
+ * carry the original post's old timestamp) and a pinned post at the very top.
+ */
+export function pageReachesBefore(results: readonly FxPost[], epoch: number): boolean {
+  const own = results.filter(p => !p.reposted_by);
+  const rest = own.length >= 2 && own[0].created_timestamp < own[1].created_timestamp ? own.slice(1) : own;
+  return rest.some(p => p.created_timestamp < epoch);
+}
+
+export interface TimelineResult {
+  posts: FxPost[];
+  /** True when paging provably reached the target date (or the timeline's end). */
+  complete: boolean;
+  /** Set when a later page failed after retries; `posts` still holds what was loaded. */
+  error?: Error;
+}
+
+/**
  * Page back through the timeline until a whole page is older than
  * `oldestEpoch` or the timeline ends.
  *
- * `complete` is false only when the page limit stopped us first — callers
- * must not mark a day as fully synced in that case.
+ * The first page failing throws: there is nothing to work with. A later page
+ * failing is not fatal: the posts already loaded are returned with
+ * `complete: false` and the error, so callers can still write them and must
+ * not mark the days as fully synced.
  */
 export async function fetchTimeline(
   handle: string,
   oldestEpoch: number,
   deps: FetchDeps,
-): Promise<{ posts: FxPost[]; complete: boolean }> {
+): Promise<TimelineResult> {
   const posts: FxPost[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_PAGES; page++) {
-    const res = await getPage(timelineUrl(handle, cursor), deps);
+    let res: TimelinePage;
+    try {
+      res = await getPage(timelineUrl(handle, cursor), deps);
+    } catch (err) {
+      if (page === 0) throw err;
+      return { posts, complete: false, error: err instanceof Error ? err : new Error('request failed') };
+    }
     posts.push(...res.results);
     if (res.results.length === 0 || !res.bottom) return { posts, complete: true };
-    // The timeline can start with an older pinned post, so only stop when
-    // the entire page is older than the target.
-    if (res.results.every(p => p.created_timestamp < oldestEpoch)) return { posts, complete: true };
+    if (pageReachesBefore(res.results, oldestEpoch)) return { posts, complete: true };
     cursor = res.bottom;
   }
   return { posts, complete: false };
