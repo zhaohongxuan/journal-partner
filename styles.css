@@ -1225,6 +1225,20 @@ button.jp-capture-submit {
   width: 16px;
   height: 16px;
 }
+/* X sync button: hidden until an X username is set; pulses while syncing. */
+/* The X mark is a solid glyph and reads larger than the outline icons next to it. */
+.jp-timeline-toolbar-btn.jp-timeline-twitter-btn svg {
+  width: 14px;
+  height: 14px;
+}
+.jp-timeline-twitter-btn.jp-hidden {
+  display: none;
+}
+.jp-timeline-twitter-btn.is-loading {
+  color: var(--jp-tl-dot);
+  cursor: progress;
+  animation: jp-quote-pulse 1s ease-in-out infinite;
+}
 
 /* Inline search bar — appears between the input card and toolbar in search mode */
 .jp-timeline-inline-search {

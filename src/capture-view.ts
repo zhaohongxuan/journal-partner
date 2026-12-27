@@ -115,6 +115,8 @@ import {
 import { parseViewState, type CaptureViewState } from './view-state';
 import { FavoritesBoard, favoriteKey, type FavoriteCard } from './favorites-board';
 import type JournalPartnerPlugin from './main';
+import { TwitterSyncModal, syncTwitterForDate, syncTwitterRecent } from './twitter-sync-runner';
+import { todayKey } from './twitter-sync';
 import {
   formatQuoteInsertion,
   pickRandomQuote,
@@ -234,6 +236,21 @@ export interface CaptureComposerHandle {
   destroy(): void;
 }
 
+/**
+ * Draw the X logo into `parent`. Obsidian's built-in icon set has no X mark,
+ * so it is an inline SVG that follows `currentColor`.
+ */
+function drawXLogo(parent: HTMLElement): void {
+  const svg = parent.createSvg('svg', { attr: { viewBox: '0 0 24 24', 'aria-hidden': 'true' } });
+  svg.createSvg('path', {
+    attr: {
+      fill: 'currentColor',
+      stroke: 'none',
+      d: 'M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z',
+    },
+  });
+}
+
 export class JournalCaptureView extends ItemView {
   private plugin: JournalPartnerPlugin;
   private composer?: CaptureComposer;
@@ -256,6 +273,37 @@ export class JournalCaptureView extends ItemView {
   public resetSelectedTags(): void { this.composer?.resetSelectedTags(); }
   public refreshQuoteButton(): void { this.composer?.refreshQuoteButton(); }
 
+  /** Show the X sync button only when the feature is on and an X username is set. */
+  public refreshTwitterButton(): void {
+    const { twitterEnabled, twitterHandle, twitterSyncDays } = this.plugin.settings;
+    // A class, not .toggle(): the button's display is set by the toolbar CSS.
+    this.twitterSyncBtn?.toggleClass('jp-hidden', !twitterEnabled || twitterHandle.trim().length === 0);
+    this.twitterSyncBtn?.setAttr('aria-label', t('capture.syncTwitter'));
+    this.twitterSyncBtn?.setAttr('title', t('capture.syncTwitterHint', { days: twitterSyncDays }));
+  }
+
+  private async runTwitterSyncToday(): Promise<void> {
+    if (this.twitterSyncBtn.hasClass('is-loading')) return;
+    this.twitterSyncBtn.addClass('is-loading');
+    try {
+      await syncTwitterRecent(this.app, this.plugin.settings);
+    } finally {
+      this.twitterSyncBtn.removeClass('is-loading');
+    }
+  }
+
+  private openTwitterSyncModal(): void {
+    new TwitterSyncModal(
+      this.app,
+      todayKey(this.plugin.settings.twitterTimezone),
+      (dateKey, force) => {
+        this.twitterSyncBtn.addClass('is-loading');
+        void syncTwitterForDate(this.app, this.plugin.settings, dateKey, force)
+          .finally(() => this.twitterSyncBtn.removeClass('is-loading'));
+      },
+    ).open();
+  }
+
   // Top-level tab state
   private currentTab: 'capture' | 'stats' = 'capture';
   private tabBarEl!: HTMLElement;
@@ -264,6 +312,7 @@ export class JournalCaptureView extends ItemView {
   private captureTabBtn!: HTMLButtonElement;
   private statsTabBtn!: HTMLButtonElement;
   private searchTabBtn!: HTMLButtonElement;
+  private twitterSyncBtn!: HTMLButtonElement;
   private desktopSearchBtn!: HTMLButtonElement;
   private reviewTabBtn!: HTMLButtonElement;
   private favoritesTabBtn!: HTMLButtonElement;
@@ -2038,6 +2087,22 @@ export class JournalCaptureView extends ItemView {
       this.updateTodoToggle();
     });
     this.updateTodoToggle();
+
+    // X (Twitter) sync — click pulls today's posts into today's note;
+    // right-click (or Ctrl+click on macOS) picks another date. Hidden until an
+    // X username is set in settings.
+    this.twitterSyncBtn = actions.createEl('button', {
+      cls: 'jp-timeline-toolbar-btn jp-timeline-twitter-btn',
+      attr: { type: 'button' },
+    });
+    drawXLogo(this.twitterSyncBtn);
+    this.twitterSyncBtn.addEventListener('click', () => void this.runTwitterSyncToday());
+    this.twitterSyncBtn.addEventListener('contextmenu', (evt) => {
+      evt.preventDefault();
+      evt.stopPropagation();
+      this.openTwitterSyncModal();
+    });
+    this.refreshTwitterButton();
 
     // 搜索日记 — toggles inline search mode
     this.searchTabBtn = actions.createEl('button', {

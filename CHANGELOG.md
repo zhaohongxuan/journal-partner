@@ -5,6 +5,17 @@ All notable changes to **Journal Partner** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- 新增 X（Twitter）帖子同步：命令「同步今天的 X 帖子」和「同步指定日期的 X 帖子」，把自己的原创帖（含引用帖，不含回复和转推）按发布时间插进当天日记的 Journal 区域，日记不存在时新建。数据来自公开的 FxTwitter 接口，不需要登录或 API key，只能取到最近的帖子。
+- 时间线工具栏新增 X 同步按钮（X 图标）：点击同步最近几天，右键选择其他日期；打开总开关并填了 X 用户名才显示，同步时图标闪烁。
+- 新增 X 同步总开关（默认关闭；已经填过用户名的用户升级后保持开启）。关闭后隐藏工具栏按钮和命令，其他 X 设置保留。
+- 新增设置「同步天数」（1～14，默认 1）：按钮和命令「同步最近的 X 帖子」（原「同步今天的 X 帖子」）同步今天及之前的几天，只请求一次接口，已有同步标记的日期跳过。
+- 新增设置分组「X（推特）同步」：X 用户名、时区（默认跟随系统，可填 IANA 名称）、是否同步引用帖、是否添加 `#twitter` 标签。
+- 过去的日期同步完成后会在 frontmatter 写 `twitter_synced`，之后默认跳过；今天不打标记；接口数据没有覆盖到那一天时也不打标记。已写入的帖子按 `[↗](帖子链接)` 去重，重复运行不会产生重复条目。
+
 ## [2.36.0] — 2026-12-21
 
 ### Added

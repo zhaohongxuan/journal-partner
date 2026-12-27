@@ -63,6 +63,8 @@ import { setLanguage, t } from './i18n';
 import { getTimestampFormats, getTimestampPattern, timestampToSeconds, validateTimestampFormat } from './time-format';
 import { findOrphanDefaultTags, removeDefaultTag, renameDefaultTag, toTagToken } from './default-tags';
 import { registerStartupOpen } from './startup';
+import { TwitterSyncModal, syncTwitterForDate, syncTwitterRecent } from './twitter-sync-runner';
+import { SYNC_DAYS_MAX, SYNC_DAYS_MIN, clampSyncDays, isValidTimezone, todayKey } from './twitter-sync';
 
 // ── CM6 utilities ───────────────────────────────────────────────────────────
 
@@ -116,6 +118,31 @@ export default class JournalPartnerPlugin extends Plugin {
       id: 'open-home-view',
       name: t('cmd.openHome'),
       callback: () => void this.activateHomeView(),
+    });
+    // Hidden from the palette while the X sync switch is off.
+    this.addCommand({
+      id: 'sync-twitter-today',
+      name: t('cmd.syncTwitterToday'),
+      checkCallback: (checking: boolean) => {
+        if (!this.settings.twitterEnabled) return false;
+        if (!checking) void syncTwitterRecent(this.app, this.settings);
+        return true;
+      },
+    });
+    this.addCommand({
+      id: 'sync-twitter-date',
+      name: t('cmd.syncTwitterDate'),
+      checkCallback: (checking: boolean) => {
+        if (!this.settings.twitterEnabled) return false;
+        if (!checking) {
+          new TwitterSyncModal(
+            this.app,
+            todayKey(this.settings.twitterTimezone),
+            (dateKey, force) => void syncTwitterForDate(this.app, this.settings, dateKey, force),
+          ).open();
+        }
+        return true;
+      },
     });
     this.addRibbonIcon('feather', 'Journal Partner', () => void this.openDefaultView());
 
@@ -706,6 +733,12 @@ export default class JournalPartnerPlugin extends Plugin {
       // Drop the dead key; the next saveSettings() removes it from data.json.
       delete (this.settings as unknown as Record<string, unknown>)['habitTag'];
     }
+    // The X sync gained a master switch after it shipped with just a username;
+    // anyone who already set a username keeps the feature on.
+    if (loaded?.twitterEnabled === undefined && (loaded?.twitterHandle ?? '').trim().length > 0) {
+      this.settings.twitterEnabled = true;
+    }
+    this.settings.twitterSyncDays = clampSyncDays(this.settings.twitterSyncDays);
     // Keep the i18n module in sync with the persisted language choice.
     setLanguage(this.settings.language);
   }
@@ -733,6 +766,7 @@ export default class JournalPartnerPlugin extends Plugin {
         view.refreshTodayTodosNow();
         view.refreshHabitBarNow();
         view.refreshQuoteButton();
+        view.refreshTwitterButton();
         view.refreshLayoutNow();
         view.applyTimelineTheme();
       }
@@ -822,6 +856,72 @@ class JournalPartnerSettingTab extends PluginSettingTab {
       folderPaths.unshift('/');
     }
     return Array.from(new Set(folderPaths)).sort();
+  }
+
+  /** X sync options — only rendered while the master switch is on. */
+  private displayTwitterSettings(containerEl: HTMLElement): void {
+    new Setting(containerEl)
+      .setName(t('settings.twitterHandle'))
+      .setDesc(t('settings.twitterHandleDesc'))
+      .addText(text => text
+        .setPlaceholder('Username')
+        .setValue(this.plugin.settings.twitterHandle)
+        .onChange(async value => {
+          this.plugin.settings.twitterHandle = value.trim().replace(/^@/, '');
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName(t('settings.twitterTimezone'))
+      .setDesc(t('settings.twitterTimezoneDesc'))
+      .addText(text => {
+        text.setValue(this.plugin.settings.twitterTimezone);
+        // Validate when the field loses focus, not per keystroke: a half-typed
+        // "Asia/Shan" is not a zone yet.
+        text.inputEl.addEventListener('blur', () => {
+          const raw = text.getValue().trim();
+          if (!isValidTimezone(raw)) {
+            new Notice(t('settings.twitterTimezoneInvalid', { zone: raw }));
+            text.setValue(this.plugin.settings.twitterTimezone);
+            return;
+          }
+          this.plugin.settings.twitterTimezone = raw === '' ? 'system' : raw;
+          text.setValue(this.plugin.settings.twitterTimezone);
+          void this.plugin.saveSettings();
+        });
+      });
+
+    new Setting(containerEl)
+      .setName(t('settings.twitterSyncDays'))
+      .setDesc(t('settings.twitterSyncDaysDesc'))
+      .addSlider(slider => slider
+        .setLimits(SYNC_DAYS_MIN, SYNC_DAYS_MAX, 1)
+        .setValue(this.plugin.settings.twitterSyncDays)
+        .setDynamicTooltip()
+        .onChange(async value => {
+          this.plugin.settings.twitterSyncDays = clampSyncDays(value);
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName(t('settings.twitterIncludeQuotes'))
+      .setDesc(t('settings.twitterIncludeQuotesDesc'))
+      .addToggle(toggle => toggle
+        .setValue(this.plugin.settings.twitterIncludeQuotes)
+        .onChange(async value => {
+          this.plugin.settings.twitterIncludeQuotes = value;
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName(t('settings.twitterAddTag'))
+      .setDesc(t('settings.twitterAddTagDesc'))
+      .addToggle(toggle => toggle
+        .setValue(this.plugin.settings.twitterAddTag)
+        .onChange(async value => {
+          this.plugin.settings.twitterAddTag = value;
+          await this.plugin.saveSettings();
+        }));
   }
 
   /** WeRead quote options — only rendered while the quote button is enabled. */
@@ -1832,6 +1932,25 @@ class JournalPartnerSettingTab extends PluginSettingTab {
       );
 
     if (this.plugin.settings.quoteEnabled) this.displayQuoteSettings(containerEl);
+
+    // ── X (Twitter) sync ──────────────────────────────────────────────────
+    new Setting(containerEl).setName(t('settings.heading.twitter')).setHeading();
+
+    containerEl.createEl('p', { cls: 'jp-stt-guide', text: t('settings.twitterDesc') });
+
+    new Setting(containerEl)
+      .setName(t('settings.twitterEnabled'))
+      .setDesc(t('settings.twitterEnabledDesc'))
+      .addToggle(toggle => toggle
+        .setValue(this.plugin.settings.twitterEnabled)
+        .onChange(async value => {
+          this.plugin.settings.twitterEnabled = value;
+          await this.plugin.saveSettings();
+          // Show / hide the rest of this section.
+          this.display();
+        }));
+
+    if (this.plugin.settings.twitterEnabled) this.displayTwitterSettings(containerEl);
 
     // ── Today's planning tasks ────────────────────────────────────────────
     new Setting(containerEl).setName(t('settings.heading.todos')).setHeading();

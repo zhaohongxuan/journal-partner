@@ -1,0 +1,212 @@
+/**
+ * X (Twitter) sync: the Obsidian-facing half (network, daily note lookup,
+ * writes, notices, date picker). The logic itself lives in `twitter-sync.ts`.
+ */
+
+import { App, Modal, Notice, Setting, moment, requestUrl } from 'obsidian';
+import {
+  appHasDailyNotesPluginLoaded,
+  createDailyNote,
+  getAllDailyNotes,
+  getDailyNote,
+} from 'obsidian-daily-notes-interface';
+
+import { t } from './i18n';
+import type { JournalPartnerSettings } from './section';
+import {
+  TWITTER_SYNCED_KEY,
+  applyPostsToContent,
+  dayStartLowerBound,
+  fetchTimeline,
+  recentDateKeys,
+  selectPostsForDate,
+  todayKey,
+} from './twitter-sync';
+
+const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** One sync at a time: two overlapping runs would both write the same posts. */
+let busy = false;
+
+async function getJson(url: string): Promise<unknown> {
+  // `throw: false` so we can report the HTTP status ourselves.
+  const res = await requestUrl({ url, throw: false });
+  if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+  return res.json;
+}
+
+/**
+ * Pull the user's own posts for `dateKeys` (YYYY-MM-DD, in the configured
+ * time zone) into those days' notes, creating a note when a day has posts but
+ * no note. The API is queried once for the whole range.
+ *
+ * - Today is written but never marked: more posts may still come.
+ * - A past day is marked `twitter_synced` once the API data provably covers
+ *   it, and is skipped afterwards unless `force` is set.
+ */
+async function syncDates(
+  app: App,
+  settings: JournalPartnerSettings,
+  dateKeys: string[],
+  force: boolean,
+): Promise<void> {
+  if (!settings.twitterEnabled) return;
+  const handle = settings.twitterHandle.trim().replace(/^@/, '');
+  if (handle.length === 0) {
+    new Notice(t('twitter.noHandle'));
+    return;
+  }
+  if (!dateKeys.every(k => DATE_KEY_RE.test(k))) return;
+  if (!appHasDailyNotesPluginLoaded()) {
+    new Notice(t('notice.dailyNotesRequired'));
+    return;
+  }
+  const today = todayKey(settings.twitterTimezone);
+  const future = dateKeys.find(k => k > today);
+  if (future) {
+    new Notice(t('twitter.futureDate', { date: future }));
+    return;
+  }
+  if (busy) return;
+  busy = true;
+  try {
+    const labelOf = (keys: string[]) =>
+      keys.length === 1 ? keys[0] : `${keys[0]} – ${keys[keys.length - 1]}`;
+
+    // Past days that already carry the mark need no network at all.
+    const pending = dateKeys.filter(key => {
+      if (force || key === today) return true;
+      const file = getDailyNote(moment(key, 'YYYY-MM-DD'), getAllDailyNotes());
+      const marked: unknown = file
+        ? app.metadataCache.getFileCache(file)?.frontmatter?.[TWITTER_SYNCED_KEY]
+        : undefined;
+      return !marked;
+    });
+    if (pending.length === 0) {
+      new Notice(t('twitter.alreadySynced', { date: labelOf(dateKeys) }));
+      return;
+    }
+
+    new Notice(t('twitter.syncing', { date: labelOf(pending) }));
+    const { posts, complete } = await fetchTimeline(handle, dayStartLowerBound(pending[0]), { getJson });
+
+    let added = 0;
+    let skipped = 0;
+    const unmarked: string[] = [];
+    for (const key of pending) {
+      const date = moment(key, 'YYYY-MM-DD');
+      const wanted = selectPostsForDate(posts, key, { ...settings, twitterHandle: handle });
+      let file = getDailyNote(date, getAllDailyNotes());
+
+      if (wanted.length > 0) {
+        file ??= await createDailyNote(date);
+        const existing = await app.vault.cachedRead(file);
+        if (applyPostsToContent(existing, settings, wanted).added > 0) {
+          // Recompute inside `process` so edits made since the read are kept.
+          await app.vault.process(file, content => {
+            const r = applyPostsToContent(content, settings, wanted);
+            added += r.added;
+            skipped += r.skipped;
+            return r.content;
+          });
+        } else {
+          skipped += wanted.length;
+        }
+      }
+
+      if (file && key !== today) {
+        if (complete) {
+          await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+            fm[TWITTER_SYNCED_KEY] = today;
+          });
+        } else {
+          unmarked.push(key);
+        }
+      }
+    }
+
+    if (unmarked.length > 0) {
+      new Notice(t('twitter.notReached', { date: labelOf(unmarked) }));
+    }
+    const label = labelOf(pending);
+    new Notice(
+      added === 0 && skipped === 0
+        ? t('twitter.nothing', { date: label })
+        : t('twitter.synced', { date: label, added, skipped }),
+    );
+  } catch (err) {
+    console.error('[Journal Partner] twitter sync failed', err);
+    new Notice(t('twitter.failed', { msg: err instanceof Error ? err.message : String(err) }));
+  } finally {
+    busy = false;
+  }
+}
+
+/** Sync one specific date (the date picker's action). */
+export function syncTwitterForDate(
+  app: App,
+  settings: JournalPartnerSettings,
+  dateKey: string,
+  force = false,
+): Promise<void> {
+  return syncDates(app, settings, [dateKey], force);
+}
+
+/** Sync today and the previous days up to `twitterSyncDays` (the button and the "recent" command). */
+export function syncTwitterRecent(app: App, settings: JournalPartnerSettings): Promise<void> {
+  const keys = recentDateKeys(todayKey(settings.twitterTimezone), settings.twitterSyncDays);
+  return syncDates(app, settings, keys, false);
+}
+
+/** Date picker for the "sync a specific date" command. */
+export class TwitterSyncModal extends Modal {
+  private dateKey: string;
+  private force = false;
+
+  constructor(
+    app: App,
+    private readonly maxDate: string,
+    private readonly onSubmit: (dateKey: string, force: boolean) => void,
+  ) {
+    super(app);
+    this.dateKey = maxDate;
+  }
+
+  onOpen(): void {
+    const { contentEl, titleEl } = this;
+    titleEl.setText(t('twitter.modalTitle'));
+
+    new Setting(contentEl)
+      .setName(t('twitter.modalDate'))
+      .setDesc(t('twitter.modalDateDesc'))
+      .addText(text => {
+        text.inputEl.type = 'date';
+        text.inputEl.max = this.maxDate;
+        text.setValue(this.dateKey).onChange(value => {
+          this.dateKey = value;
+        });
+      });
+
+    new Setting(contentEl)
+      .setName(t('twitter.modalForce'))
+      .setDesc(t('twitter.modalForceDesc'))
+      .addToggle(toggle => toggle.setValue(this.force).onChange(value => {
+        this.force = value;
+      }));
+
+    new Setting(contentEl)
+      .addButton(btn => btn.setButtonText(t('common.cancel')).onClick(() => this.close()))
+      .addButton(btn => btn
+        .setButtonText(t('twitter.modalSync'))
+        .setCta()
+        .onClick(() => {
+          if (!DATE_KEY_RE.test(this.dateKey)) return;
+          this.close();
+          this.onSubmit(this.dateKey, this.force);
+        }));
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}

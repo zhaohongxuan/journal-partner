@@ -70,7 +70,7 @@ const { outputFiles } = await build({
           export const FuzzySuggestModal = host.Base;
           export const App = host.Base, ButtonComponent = host.Base,
             DropdownComponent = host.Base, ExtraButtonComponent = host.Base,
-            MarkdownView = host.Base, Notice = host.Base, Setting = host.Base,
+            MarkdownView = host.Base, Modal = host.Base, Notice = host.Base, Setting = host.Base,
             TFile = host.Base, TFolder = host.Base, TextComponent = host.Base;
           export const moment = () => {}, setIcon = () => {}, requestUrl = () => {};
         ` };
@@ -248,4 +248,17 @@ test('the ribbon target setting picks the surface on desktop only', async () => 
   await mobile.plugin.openDefaultView();
   assert.equal(mobile.state.tabRequests, 0);
   assert.equal(mobile.state.editorRequests, 1);
+});
+
+test('X sync is off by default and stays on for users who already set a username', async () => {
+  assert.equal((await setup()).plugin.settings.twitterEnabled, false);
+  assert.equal((await setup({ saved: { twitterHandle: 'hank_zhao' } })).plugin.settings.twitterEnabled, true);
+  // An explicit choice is never overridden by the migration.
+  assert.equal((await setup({ saved: { twitterHandle: 'hank_zhao', twitterEnabled: false } })).plugin.settings.twitterEnabled, false);
+});
+
+test('a stored X sync day count is clamped into the allowed range', async () => {
+  assert.equal((await setup({ saved: { twitterSyncDays: 99 } })).plugin.settings.twitterSyncDays, 14);
+  assert.equal((await setup({ saved: { twitterSyncDays: 0 } })).plugin.settings.twitterSyncDays, 1);
+  assert.equal((await setup({ saved: { twitterSyncDays: 'x' } })).plugin.settings.twitterSyncDays, 1);
 });
