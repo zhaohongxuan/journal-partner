@@ -1,0 +1,30 @@
+test/twitter-sync.test.mjs
+  s_99962ba89cca11::t_c900121848926c 409-495
+src/twitter-sync-runner.ts
+  s_99962ba89cca11::t_c900121848926c 18,23-24,37-40,50,52-63,68-69,74,84-85,151,156-170
+  s_99962ba89cca11::t_5ffc2a08b91cfb 45,64-67,70-73,75-83
+README.md
+  s_99962ba89cca11::t_c900121848926c 146-147
+src/twitter-sync.ts
+  s_99962ba89cca11::t_c900121848926c 176-190,204-211,223-239,249,257-263,297-298,306,309-312,321-327
+CHANGELOG.md
+  s_99962ba89cca11::t_c900121848926c 20-25
+src/i18n.ts
+  s_99962ba89cca11::t_c900121848926c 195-196,810-811
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "7e890242fe4a7214b3070c53965528c299cf0a67",
+  "prompts": {},
+  "sessions": {
+    "s_99962ba89cca11": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-c780082f-f344-4203-8afa-e4bde52c3206",
+        "model": "ada/claude-MiniMax-M4[1M]"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}
