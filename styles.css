@@ -1729,8 +1729,7 @@ body.is-mobile:has(.jp-capture-root .jp-capture-input:focus-within) :is(.mobile-
   margin-top: 4px;
 }
 /* Embedded images shouldn't blow the bubble out */
-.jp-timeline-bubble,
-.jp-entry-images {
+.jp-timeline-bubble {
   /* Edge length of a timeline thumbnail; the only number to change to resize them. */
   --jp-entry-image-size: 96px;
 }
@@ -1760,43 +1759,6 @@ body.is-mobile:has(.jp-capture-root .jp-capture-input:focus-within) :is(.mobile-
 /* Images hooked by image-preview.ts — clicking opens the lightbox */
 .jp-zoomable-image {
   cursor: zoom-in;
-}
-
-/* ── Note body: a row of pictures inside the Journal section ──────────────── */
-/* main.ts tags a line (Live Preview) or block (Reading view) that holds nothing
-   but two or more pictures with `jp-entry-images`. Those pictures become small
-   equal squares that wrap into a tidy grid, instead of a long run of
-   full-size pictures. A single picture, pictures mixed with text, and pictures
-   outside the Journal section are left alone; clicking still opens Obsidian's
-   own image preview. */
-.markdown-source-view .cm-line.jp-entry-images .image-embed,
-.markdown-source-view .cm-line.jp-entry-images > img,
-.markdown-rendered .jp-entry-images .internal-embed.image-embed,
-.markdown-rendered .jp-entry-images > img {
-  /* The Reading-view embed is a <span>: it needs a box before it can be sized. */
-  display: inline-block;
-  width: var(--jp-entry-image-size);
-  height: var(--jp-entry-image-size);
-  margin: 0 6px 6px 0;
-  vertical-align: top;
-  max-width: none;
-  object-fit: cover;
-  object-position: center;
-  border-radius: 6px;
-}
-/* Live Preview wraps the picture in `.image-wrapper`; the picture fills it. */
-.markdown-source-view .cm-line.jp-entry-images .image-wrapper {
-  width: 100%;
-  height: 100%;
-}
-.markdown-source-view .cm-line.jp-entry-images .image-embed img,
-.markdown-rendered .jp-entry-images .internal-embed img {
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  object-fit: cover;
-  object-position: center;
-  border-radius: 6px;
 }
 
 /* ── Image lightbox (timeline card images) ──────────────────────────────── */
