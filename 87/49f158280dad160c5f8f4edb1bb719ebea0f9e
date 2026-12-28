@@ -1,0 +1,25 @@
+manifest.json
+  s_99962ba89cca11::t_9b4608f3015595 4
+CHANGELOG.md
+  s_99962ba89cca11::t_9b4608f3015595 8
+package-lock.json
+  s_99962ba89cca11::t_6cec6076626f53 3,9
+package.json
+  s_99962ba89cca11::t_9b4608f3015595 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "8749f158280dad160c5f8f4edb1bb719ebea0f9e",
+  "prompts": {},
+  "sessions": {
+    "s_99962ba89cca11": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-c780082f-f344-4203-8afa-e4bde52c3206",
+        "model": "ada/claude-MiniMax-M4[1M]"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}
