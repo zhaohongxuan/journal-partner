@@ -26,9 +26,17 @@ class Plugin {
 }
 class CaptureView {
   focusRequests = [];
+  cardRequests = [];
+  /** How many more times the view reports "composer not mounted yet". */
+  notReady = 0;
   draft = { text: 'unsaved capture draft' };
   constructor(leaf, plugin) { this.leaf = leaf; this.plugin = plugin; }
   focusInputOnOpen(request) { this.focusRequests.push(request); }
+  beginCard(prefill) {
+    this.cardRequests.push(prefill);
+    if (this.notReady > 0) { this.notReady--; return false; }
+    return true;
+  }
 }
 const host = globalThis.__jpStartupViewTest = {
   Plugin,
@@ -37,6 +45,7 @@ const host = globalThis.__jpStartupViewTest = {
   Base: class {},
 };
 globalThis.window ??= {};
+globalThis.window.setTimeout ??= (...args) => setTimeout(...args);
 globalThis.document ??= { body: { classList: { toggle() {}, add() {}, remove() {} }, toggleClass() {}, addClass() {}, removeClass() {} }, documentElement: { style: { setProperty() {}, removeProperty() {} } } };
 
 const { outputFiles } = await build({
@@ -261,4 +270,24 @@ test('a stored X sync day count is clamped into the allowed range', async () => 
   assert.equal((await setup({ saved: { twitterSyncDays: 99 } })).plugin.settings.twitterSyncDays, 14);
   assert.equal((await setup({ saved: { twitterSyncDays: 0 } })).plugin.settings.twitterSyncDays, 1);
   assert.equal((await setup({ saved: { twitterSyncDays: 'x' } })).plugin.settings.twitterSyncDays, 1);
+});
+
+test('beginCard asks the surface it opened, until that view is ready', async () => {
+  const { plugin, state } = await setup({ restored: true, dock: 'right', saved: { desktopOpenTarget: 'home' } });
+  await plugin.activateHomeView();
+  const [sidebar, home] = state.leaves;
+  home.view.notReady = 2;
+
+  await plugin.beginCard({ content: '选中的文字', source: '某笔记' });
+
+  assert.equal(home.view.cardRequests.length, 3, 'asked again while the composer was not mounted');
+  assert.deepEqual(home.view.cardRequests[0], { content: '选中的文字', source: '某笔记' });
+  assert.deepEqual(sidebar.view.cardRequests, [], 'the other open view is left alone');
+});
+
+test('beginCard does nothing while card notes are switched off', async () => {
+  const { plugin, state } = await setup({ saved: { cardsEnabled: false } });
+  await plugin.beginCard();
+  assert.equal(state.leaves.length, 0);
+  assert.equal(state.rightRequests + state.editorRequests + state.tabRequests, 0);
 });

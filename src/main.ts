@@ -435,7 +435,7 @@ export default class JournalPartnerPlugin extends Plugin {
         daily: cardDay(now),
       }));
       if (this.settings.cardTraceInJournal) {
-        await this.writeToTodayJournal(cardTraceText(file.basename, tags));
+        await this.writeToTodayJournal(cardTraceText(file.basename, tags, keyword));
       }
       return file;
     } catch (err) {
@@ -454,15 +454,30 @@ export default class JournalPartnerPlugin extends Plugin {
     }
   }
 
-  /** Open a capture view in card mode, optionally prefilled from a selection. */
+  /**
+   * Open a capture view in card mode, optionally prefilled from a selection.
+   *
+   * Only the surface `openDefaultView()` opens is asked, and it is asked until
+   * its composer is mounted — a cold start can take longer than a fixed wait.
+   */
   async beginCard(prefill: { content?: string; source?: string } = {}): Promise<void> {
     if (!this.settings.cardsEnabled) return;
     await this.openDefaultView();
-    window.setTimeout(() => {
-      for (const leaf of this.captureLeaves()) {
-        (leaf.view as JournalCaptureView | undefined)?.beginCard?.(prefill);
-      }
-    }, 150);
+    const deadline = Date.now() + 2000;
+    for (;;) {
+      const view = this.defaultCaptureLeaf()?.view as JournalCaptureView | undefined;
+      // No view at all: nothing will appear, so there is nothing to wait for.
+      if (!view || view.beginCard?.(prefill)) return;
+      if (Date.now() >= deadline) return;
+      await new Promise(resolve => window.setTimeout(resolve, 50));
+    }
+  }
+
+  /** The capture surface `openDefaultView()` opens: the home tab or the sidebar view. */
+  private defaultCaptureLeaf(): WorkspaceLeaf | undefined {
+    const home = !Platform.isMobile && this.settings.desktopOpenTarget === 'home';
+    const type = home ? HOME_VIEW_TYPE : CAPTURE_VIEW_TYPE;
+    return this.app.workspace.getLeavesOfType(type)[0] ?? this.captureLeaves()[0];
   }
 
   /**
