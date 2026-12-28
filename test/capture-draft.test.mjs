@@ -202,3 +202,31 @@ test('anything the user actually added survives the redundancy check', () => {
   // With no default tags configured, any tag is the user's own choice.
   assert.equal(isRedundantDraft(draft({ text: '', tags: ['#reflection'] }), []), false);
 });
+
+test('card-mode fields survive a round trip', () => {
+  const card = { mode: true, type: 'insight', source: '《思考，快与慢》p.32', links: '[[A]] [[B]]' };
+  const restored = parseDraftRecord(serializeDraftRecord(withCurrent(emptyDraftRecord(), draft({ card }))));
+  assert.deepEqual(restored.current.card, card);
+  // A malformed card block degrades to "not in card mode" instead of throwing.
+  const parsed = parseDraftRecord(JSON.stringify({ current: { text: 'x', savedAt: 1, card: 'nope' }, recovered: [] }));
+  assert.equal(parsed.current.card, undefined);
+  assert.equal(parsed.current.text, 'x');
+  // A draft written before cards had titles still loads.
+  const old = parseDraftRecord(JSON.stringify({
+    current: { text: 'x', savedAt: 1, card: { mode: true, type: 'story', source: '', links: '' } },
+    recovered: [],
+  }));
+  assert.equal(old.current.card.source, '');
+});
+
+test('an empty card form is not a draft, but a source or link is', () => {
+  const blank = { mode: true, type: 'story', source: '', links: '' };
+  const empty = { text: '', tags: [], images: [] };
+  assert.equal(isEmptyDraft(draft({ ...empty, card: blank })), true);
+  assert.equal(isRedundantDraft(draft({ ...empty, card: blank }), []), true);
+  for (const field of [{ source: '某本书' }, { links: '[[A]]' }]) {
+    const withField = draft({ ...empty, card: { ...blank, ...field } });
+    assert.equal(isEmptyDraft(withField), false);
+    assert.equal(isRedundantDraft(withField, []), false);
+  }
+});

@@ -9,7 +9,7 @@
 export interface CaptureViewState {
   tab: 'capture' | 'stats';
   /** Search and random review are transient and always resume as `daily`. */
-  mode: 'daily' | 'tag' | 'date' | 'favorites';
+  mode: 'daily' | 'tag' | 'date' | 'favorites' | 'cards';
   /** Active tag without `#`; only meaningful in `tag` mode. */
   tag: string | null;
   /** `YYYY-MM-DD`; only meaningful in `date` mode. */
@@ -32,6 +32,7 @@ export function parseViewState(raw: unknown): CaptureViewState | null {
   if (state.mode === 'tag' && tag.length > 0) mode = 'tag';
   else if (state.mode === 'date' && date.length > 0) mode = 'date';
   else if (state.mode === 'favorites') mode = 'favorites';
+  else if (state.mode === 'cards') mode = 'cards';
 
   return {
     tab: state.tab === 'stats' ? 'stats' : 'capture',
