@@ -1,0 +1,28 @@
+README.md
+  s_99962ba89cca11::t_16329bab2e6951 139,143
+CHANGELOG.md
+  s_99962ba89cca11::t_16329bab2e6951 16
+  s_99962ba89cca11::t_59daf6a2a42ff3 26
+src/main.ts
+  s_99962ba89cca11::t_16329bab2e6951 78
+src/core/section.ts
+  s_99962ba89cca11::t_16329bab2e6951 138,142
+  s_99962ba89cca11::t_59daf6a2a42ff3 216-217
+  s_99962ba89cca11::t_b58114012dfec7 218
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "649ec9706de98c54f07d830e058c81b78d29b489",
+  "prompts": {},
+  "sessions": {
+    "s_99962ba89cca11": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-c780082f-f344-4203-8afa-e4bde52c3206",
+        "model": "ada/claude-MiniMax-M4[1M]"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}
