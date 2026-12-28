@@ -1,0 +1,23 @@
+src/main.ts
+  s_99962ba89cca11::t_3de9ace6ea815c 584
+src/section.ts
+  s_99962ba89cca11::t_43b9b6cece7f08 11
+styles.css
+  s_99962ba89cca11::t_a082a4cf8a3d98 1732
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "64a5d1497e9a39184913f6631083c2ef6fa31bef",
+  "prompts": {},
+  "sessions": {
+    "s_99962ba89cca11": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-c780082f-f344-4203-8afa-e4bde52c3206",
+        "model": "ada/claude-MiniMax-M4[1M]"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}
