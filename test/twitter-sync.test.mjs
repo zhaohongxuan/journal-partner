@@ -71,13 +71,6 @@ test('midnight is hour 00, never 24', () => {
   assert.equal(T.dateKeyOf(p.created_timestamp, 'Asia/Shanghai'), '2026-12-26');
 });
 
-test('isValidTimezone accepts system and IANA names only', () => {
-  assert.equal(T.isValidTimezone('system'), true);
-  assert.equal(T.isValidTimezone(''), true);
-  assert.equal(T.isValidTimezone('Asia/Shanghai'), true);
-  assert.equal(T.isValidTimezone('Mars/Olympus'), false);
-});
-
 // ── filtering ───────────────────────────────────────────────────────────────
 
 test('only own original posts are kept; replies, reposts and @-leading posts are dropped', () => {

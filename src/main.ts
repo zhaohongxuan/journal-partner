@@ -75,7 +75,7 @@ import { getTimestampFormats, getTimestampPattern, timestampToSeconds, validateT
 import { findOrphanDefaultTags, removeDefaultTag, renameDefaultTag, toTagToken } from './default-tags';
 import { registerStartupOpen } from './startup';
 import { TwitterSyncModal, syncTwitterForDate, syncTwitterRecent } from './twitter-sync-runner';
-import { SYNC_DAYS_MAX, SYNC_DAYS_MIN, clampSyncDays, isValidTimezone, todayKey } from './twitter-sync';
+import { SYNC_DAYS_MAX, SYNC_DAYS_MIN, clampSyncDays, todayKey } from './twitter-sync';
 
 // ── CM6 utilities ───────────────────────────────────────────────────────────
 
@@ -996,26 +996,6 @@ class JournalPartnerSettingTab extends PluginSettingTab {
         }));
 
     new Setting(containerEl)
-      .setName(t('settings.twitterTimezone'))
-      .setDesc(t('settings.twitterTimezoneDesc'))
-      .addText(text => {
-        text.setValue(this.plugin.settings.twitterTimezone);
-        // Validate when the field loses focus, not per keystroke: a half-typed
-        // "Asia/Shan" is not a zone yet.
-        text.inputEl.addEventListener('blur', () => {
-          const raw = text.getValue().trim();
-          if (!isValidTimezone(raw)) {
-            new Notice(t('settings.twitterTimezoneInvalid', { zone: raw }));
-            text.setValue(this.plugin.settings.twitterTimezone);
-            return;
-          }
-          this.plugin.settings.twitterTimezone = raw === '' ? 'system' : raw;
-          text.setValue(this.plugin.settings.twitterTimezone);
-          void this.plugin.saveSettings();
-        });
-      });
-
-    new Setting(containerEl)
       .setName(t('settings.twitterSyncDays'))
       .setDesc(t('settings.twitterSyncDaysDesc'))
       .addSlider(slider => slider
@@ -1037,15 +1017,6 @@ class JournalPartnerSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         }));
 
-    new Setting(containerEl)
-      .setName(t('settings.twitterAddTag'))
-      .setDesc(t('settings.twitterAddTagDesc'))
-      .addToggle(toggle => toggle
-        .setValue(this.plugin.settings.twitterAddTag)
-        .onChange(async value => {
-          this.plugin.settings.twitterAddTag = value;
-          await this.plugin.saveSettings();
-        }));
   }
 
   /** WeRead quote options — only rendered while the quote button is enabled. */

@@ -79,18 +79,6 @@ function resolveZone(zone: string): string | undefined {
   return z === '' || z.toLowerCase() === 'system' ? undefined : z;
 }
 
-/** True when `zone` is `system`/empty or an IANA name this runtime accepts. */
-export function isValidTimezone(zone: string): boolean {
-  const z = resolveZone(zone);
-  if (z === undefined) return true;
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: z });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 interface WallClock {
   y: number;
   mo: number;

@@ -135,11 +135,11 @@ export interface JournalPartnerSettings {
   twitterSyncDays: number;
   /** X (Twitter) handle whose own posts are synced into the journal, without `@`. Empty disables the sync commands. */
   twitterHandle: string;
-  /** IANA time zone (e.g. `Asia/Shanghai`) used to decide which day a post belongs to and its timestamp. `system` = device zone. */
+  /** Time zone deciding which day a post belongs to and its timestamp. `system` = device zone. Not exposed in settings. */
   twitterTimezone: string;
   /** Sync quote posts too (with the quoted text). Off skips them. */
   twitterIncludeQuotes: boolean;
-  /** Put `#twitter` after the timestamp of each synced post. */
+  /** Put `#twitter` after the timestamp of each synced post. Off by default and not exposed in settings. */
   twitterAddTag: boolean;
 }
 
@@ -213,7 +213,9 @@ export const DEFAULT_SETTINGS: JournalPartnerSettings = {
   twitterHandle: '',
   twitterTimezone: 'system',
   twitterIncludeQuotes: true,
-  twitterAddTag: true,
+  // No longer exposed in settings, so it is off by default: synced posts carry
+  // no tag. A `true` stored by an older build is still honoured.
+  twitterAddTag: false,
 };
 
 export type Rng = { from: number; to: number };
