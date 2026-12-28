@@ -406,3 +406,90 @@ test('onRetry is told which attempt is about to run', async () => {
   });
   assert.deepEqual(seen, [[2, 3], [3, 3]]);
 });
+
+// ── failure handling ────────────────────────────────────────────────────────
+
+test('profileUrl and profileMatches recognise a real account', () => {
+  assert.equal(T.profileUrl('hank_zhao'), 'https://api.fxtwitter.com/hank_zhao');
+  assert.equal(T.profileMatches({ code: 200, user: { screen_name: 'hank_zhao' } }, 'hank_zhao'), true);
+  assert.equal(T.profileMatches({ user: { screen_name: 'Hank_Zhao' } }, '@hank_zhao'), true);
+  // An unknown handle is redirected to GitHub, so there is no user object.
+  assert.equal(T.profileMatches(undefined, 'hank_zhao'), false);
+  assert.equal(T.profileMatches({ code: 404 }, 'hank_zhao'), false);
+  assert.equal(T.profileMatches({ user: { screen_name: 'someone_else' } }, 'hank_zhao'), false);
+});
+
+test('FxRequestError carries the failure kind and status', () => {
+  const err = new T.FxRequestError('HTTP 500', 'http', 500);
+  assert.ok(err instanceof Error);
+  assert.equal(err.kind, 'http');
+  assert.equal(err.status, 500);
+  assert.equal(new T.FxRequestError('timeout', 'timeout').status, undefined);
+});
+
+test('no retry is started when the wait would pass the deadline', async () => {
+  let n = 0;
+  const seen = [];
+  const getJson = async () => { n++; throw new Error('HTTP 500'); };
+  await assert.rejects(
+    T.fetchTimeline('hank_zhao', 0, {
+      getJson,
+      sleep: noSleep,
+      now: () => 0,
+      deadline: 1000, // the first wait is exactly 1000 ms
+      onRetry: (attempt, max) => seen.push([attempt, max]),
+    }),
+    /HTTP 500/,
+  );
+  assert.equal(n, 1);
+  assert.deepEqual(seen, []);
+});
+
+test('a deadline already passed before the first page fails the fetch', async () => {
+  const getJson = async () => { throw new Error('should not be called'); };
+  await assert.rejects(
+    T.fetchTimeline('hank_zhao', 0, { getJson, sleep: noSleep, now: () => 10, deadline: 5 }),
+    /timeout/,
+  );
+});
+
+test('a deadline hit while paging keeps the posts and reports incomplete', async () => {
+  let n = 0;
+  const getJson = async () => {
+    n++;
+    return { results: [post('1', '2026-12-27 12:00', 'a')], cursor: { bottom: 'c1' } };
+  };
+  const ticks = [0, 10_000];
+  const out = await T.fetchTimeline('hank_zhao', 0, {
+    getJson,
+    sleep: noSleep,
+    now: () => ticks[Math.min(n, ticks.length - 1)],
+    deadline: 5_000,
+  });
+  assert.deepEqual(out.posts.map(p => p.id), ['1']);
+  assert.equal(out.complete, false);
+  assert.equal(n, 1); // the second page was never requested
+});
+
+test('an empty first page proves nothing, so it is not complete', async () => {
+  const out = await T.fetchTimeline('hank_zhao', 0, {
+    getJson: async () => ({ results: [], cursor: {} }),
+    sleep: noSleep,
+  });
+  assert.deepEqual(out.posts, []);
+  assert.equal(out.complete, false);
+});
+
+test('an empty page after real posts still ends the timeline', async () => {
+  let n = 0;
+  const getJson = async () => {
+    n++;
+    return n === 1
+      ? { results: [post('1', '2026-12-27 12:00', 'a')], cursor: { bottom: 'c1' } }
+      : { results: [], cursor: {} };
+  };
+  const out = await T.fetchTimeline('hank_zhao', 0, { getJson, sleep: noSleep });
+  assert.equal(out.posts.length, 1);
+  assert.equal(out.complete, true);
+  assert.equal(n, 2);
+});

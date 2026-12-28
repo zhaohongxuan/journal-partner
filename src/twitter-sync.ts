@@ -173,6 +173,21 @@ export function stampOf(epochSeconds: number, zone: string, format: string): str
 
 // ── Fetching ────────────────────────────────────────────────────────────────
 
+/** Why an API call failed, so the UI can say something useful about it. */
+export type FxFailureKind = 'http' | 'timeout' | 'network';
+
+/** A failed API call; `status` is set only when `kind` is `http`. */
+export class FxRequestError extends Error {
+  constructor(
+    message: string,
+    readonly kind: FxFailureKind,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = 'FxRequestError';
+  }
+}
+
 export interface TimelinePage {
   results: FxPost[];
   /** Cursor for the next (older) page; absent/empty when exhausted. */
@@ -186,6 +201,14 @@ export interface FetchDeps {
   sleep?: (ms: number) => Promise<void>;
   /** Called before each retry, so the UI can say what is happening. */
   onRetry?: (attempt: number, maxAttempts: number, err: unknown) => void;
+  /**
+   * Epoch ms after which no further page or retry is started. Whatever was
+   * loaded by then is returned as an incomplete result, so a failing API
+   * cannot keep the caller waiting or add load to it.
+   */
+  deadline?: number;
+  /** Clock for the deadline; defaults to `Date.now`. */
+  now?: () => number;
 }
 
 const realSleep = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
@@ -197,6 +220,23 @@ export function timelineUrl(handle: string, cursor?: string): string {
   return cursor ? `${base}?cursor=${encodeURIComponent(cursor)}` : base;
 }
 
+/**
+ * Profile endpoint. It answers in a fraction of a second and stays up while
+ * the timeline endpoint is failing, so it tells "no such account" apart from
+ * "the API is having a bad moment". An unknown handle is redirected to
+ * GitHub, i.e. the response is not the JSON below.
+ */
+export function profileUrl(handle: string): string {
+  return `https://api.fxtwitter.com/${encodeURIComponent(handle)}`;
+}
+
+/** True when a profile response really describes `handle`. */
+export function profileMatches(json: unknown, handle: string): boolean {
+  const name = (json as { user?: { screen_name?: unknown } } | null | undefined)?.user?.screen_name;
+  return typeof name === 'string'
+    && name.toLowerCase() === handle.trim().replace(/^@/, '').toLowerCase();
+}
+
 function parsePage(json: unknown): TimelinePage {
   const o = (json ?? {}) as { results?: unknown; cursor?: { bottom?: unknown } };
   const results = Array.isArray(o.results) ? (o.results as FxPost[]) : [];
@@ -206,6 +246,7 @@ function parsePage(json: unknown): TimelinePage {
 
 async function getPage(url: string, deps: FetchDeps): Promise<TimelinePage> {
   const sleep = deps.sleep ?? realSleep;
+  const now = deps.now ?? Date.now;
   let lastErr: unknown;
   // FxTwitter answers 404/500 now and then; a short retry usually clears it.
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
@@ -213,10 +254,13 @@ async function getPage(url: string, deps: FetchDeps): Promise<TimelinePage> {
       return parsePage(await deps.getJson(url));
     } catch (err) {
       lastErr = err;
-      if (attempt < MAX_ATTEMPTS) {
-        deps.onRetry?.(attempt + 1, MAX_ATTEMPTS, err);
-        await sleep(1000 * attempt);
-      }
+      if (attempt >= MAX_ATTEMPTS) break;
+      const wait = 1000 * attempt;
+      // Out of time: another attempt would only add load to an API that is
+      // already failing.
+      if (deps.deadline !== undefined && now() + wait >= deps.deadline) break;
+      deps.onRetry?.(attempt + 1, MAX_ATTEMPTS, err);
+      await sleep(wait);
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error('request failed');
@@ -250,7 +294,8 @@ export interface TimelineResult {
  * The first page failing throws: there is nothing to work with. A later page
  * failing is not fatal: the posts already loaded are returned with
  * `complete: false` and the error, so callers can still write them and must
- * not mark the days as fully synced.
+ * not mark the days as fully synced. The same holds when `deps.deadline`
+ * runs out mid-way; running out before anything was loaded throws.
  */
 export async function fetchTimeline(
   handle: string,
@@ -258,8 +303,13 @@ export async function fetchTimeline(
   deps: FetchDeps,
 ): Promise<TimelineResult> {
   const posts: FxPost[] = [];
+  const now = deps.now ?? Date.now;
   let cursor: string | undefined;
   for (let page = 0; page < MAX_PAGES; page++) {
+    if (deps.deadline !== undefined && now() >= deps.deadline) {
+      if (posts.length === 0) throw new FxRequestError('timeout', 'timeout');
+      return { posts, complete: false };
+    }
     let res: TimelinePage;
     try {
       res = await getPage(timelineUrl(handle, cursor), deps);
@@ -268,7 +318,13 @@ export async function fetchTimeline(
       return { posts, complete: false, error: err instanceof Error ? err : new Error('request failed') };
     }
     posts.push(...res.results);
-    if (res.results.length === 0 || !res.bottom) return { posts, complete: true };
+    if (res.results.length === 0) {
+      // An empty page ends the timeline — but only once something was loaded.
+      // An empty first page proves nothing about the days being synced, and
+      // marking them would let one hiccup skip them forever.
+      return { posts, complete: posts.length > 0 };
+    }
+    if (!res.bottom) return { posts, complete: true };
     if (pageReachesBefore(res.results, oldestEpoch)) return { posts, complete: true };
     cursor = res.bottom;
   }

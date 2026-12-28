@@ -15,10 +15,13 @@ import { t } from './i18n';
 import type { JournalPartnerSettings } from './section';
 import type { TimelineResult } from './twitter-sync';
 import {
+  FxRequestError,
   TWITTER_SYNCED_KEY,
   applyPostsToContent,
   dayStartLowerBound,
   fetchTimeline,
+  profileMatches,
+  profileUrl,
   recentDateKeys,
   selectPostsForDate,
   todayKey,
@@ -31,17 +34,55 @@ let busy = false;
 
 /** One request is abandoned after this long; FxTwitter's failures often take 6–8 s to arrive. */
 const REQUEST_TIMEOUT_MS = 12_000;
+/** The whole fetch gives up after this long, so a failing API cannot hold the notice up forever. */
+const TOTAL_BUDGET_MS = 45_000;
+/** The profile check is one small request and must not add much more waiting. */
+const PROFILE_TIMEOUT_MS = 8_000;
 
 async function getJson(url: string): Promise<unknown> {
   let timer: number | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = window.setTimeout(() => reject(new Error('timeout')), REQUEST_TIMEOUT_MS);
+    timer = window.setTimeout(() => reject(new FxRequestError('timeout', 'timeout')), REQUEST_TIMEOUT_MS);
   });
   try {
     // `throw: false` so we can report the HTTP status ourselves.
     const res = await Promise.race([requestUrl({ url, throw: false }), timeout]);
-    if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+    if (res.status !== 200) throw new FxRequestError(`HTTP ${res.status}`, 'http', res.status);
     return res.json;
+  } catch (err) {
+    if (err instanceof FxRequestError) throw err;
+    throw new FxRequestError(err instanceof Error ? err.message : String(err), 'network');
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/**
+ * Whether `handle` is a real X account, or `null` when that could not be
+ * established. Only asked after the timeline failed, to tell a mistyped
+ * username apart from an API outage.
+ *
+ * Only a response that is not the API's JSON at all counts as "no such
+ * account" — an unknown handle is redirected to GitHub. A JSON error body or
+ * a failed request says nothing about the handle, so it stays `null`.
+ */
+async function handleExists(handle: string): Promise<boolean | null> {
+  let timer: number | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => reject(new FxRequestError('timeout', 'timeout')), PROFILE_TIMEOUT_MS);
+  });
+  try {
+    const res = await Promise.race([requestUrl({ url: profileUrl(handle), throw: false }), timeout]);
+    if (res.status !== 200) return null;
+    let json: unknown;
+    try {
+      json = JSON.parse(res.text);
+    } catch {
+      return false;
+    }
+    return profileMatches(json, handle) ? true : null;
+  } catch {
+    return null;
   } finally {
     window.clearTimeout(timer);
   }
@@ -107,10 +148,26 @@ async function syncDates(
     try {
       fetched = await fetchTimeline(handle, dayStartLowerBound(pending[0]), {
         getJson,
+        deadline: Date.now() + TOTAL_BUDGET_MS,
         onRetry: (attempt, max) => {
           progress.setMessage(t('twitter.retrying', { date: label, attempt, max }));
         },
       });
+    } catch (err) {
+      // Nothing was loaded, so nothing is written. Say which kind of failure
+      // it was instead of leaving a bare status code on screen.
+      console.error('[Journal Partner] twitter sync failed', err);
+      if (err instanceof FxRequestError) {
+        const exists = await handleExists(handle);
+        new Notice(
+          exists === false
+            ? t('twitter.handleNotFound', { handle })
+            : t('twitter.apiDown', { msg: err.message }),
+        );
+      } else {
+        new Notice(t('twitter.failed', { msg: err instanceof Error ? err.message : String(err) }));
+      }
+      return;
     } finally {
       progress.hide();
     }
