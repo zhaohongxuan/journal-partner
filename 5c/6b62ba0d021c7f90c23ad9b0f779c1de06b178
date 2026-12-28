@@ -1,0 +1,23 @@
+test/timeline-images.test.mjs
+  s_99962ba89cca11::t_6f5198eef9a56d 1-110
+CHANGELOG.md
+  s_99962ba89cca11::t_4d26c8bb6f79f2 25
+styles.css
+  s_99962ba89cca11::t_46c72b2ce87963 1732-1735,1738-1743,1745-1747,1749,1754-1757
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "5c6b62ba0d021c7f90c23ad9b0f779c1de06b178",
+  "prompts": {},
+  "sessions": {
+    "s_99962ba89cca11": {
+      "agent_id": {
+        "tool": "deepseekharness",
+        "id": "session-c780082f-f344-4203-8afa-e4bde52c3206",
+        "model": "ada/claude-MiniMax-M4[1M]"
+      },
+      "human_author": "zhaohongxuan <hxzhenu@gmail.com>"
+    }
+  }
+}
