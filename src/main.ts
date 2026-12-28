@@ -50,6 +50,7 @@ import {
   appendToJournalSection,
   buildDecorations,
   buildEntryLine,
+  buildImageRowDecorations,
   buildTaskLine,
   findSection,
   generateTimestamp,
@@ -551,6 +552,37 @@ export default class JournalPartnerPlugin extends Plugin {
       { decorations: v => v.decorations },
     );
 
+    // ViewPlugin tags picture-only lines of the journal, so several pictures
+    // on one line read as a compact row instead of a long vertical run.
+    const imageRowPlugin = ViewPlugin.fromClass(
+      class {
+        decorations: DecorationSet;
+
+        constructor(view: EditorView) {
+          this.decorations = buildImageRowDecorations(
+            view.state.doc.toString(),
+            getSettings(),
+          );
+        }
+
+        update(update: ViewUpdate) {
+          const needsRebuild =
+            update.docChanged ||
+            update.viewportChanged ||
+            update.transactions.some(tr =>
+              tr.effects.some(e => e.is(forceUpdateEffect)),
+            );
+          if (needsRebuild) {
+            this.decorations = buildImageRowDecorations(
+              update.state.doc.toString(),
+              getSettings(),
+            );
+          }
+        }
+      },
+      { decorations: v => v.decorations },
+    );
+
     // Transaction filter: reject changes that overlap a timestamp range
     const readonlyFilter = EditorState.transactionFilter.of(
       (tr: Transaction) => {
@@ -581,7 +613,7 @@ export default class JournalPartnerPlugin extends Plugin {
       },
     );
 
-    return [viewPlugin, readonlyFilter, this.createEnterKeymap(), this.createTabKeymap()];
+    return [viewPlugin, imageRowPlugin, readonlyFilter, this.createEnterKeymap(), this.createTabKeymap()];
   }
 
   /**
@@ -726,6 +758,21 @@ export default class JournalPartnerPlugin extends Plugin {
     if (!info) return;
     if (!this.isInTargetSection(info.text, info.lineStart)) return;
     this.highlightTimestampsInElement(el);
+    this.markImageRows(el);
+  }
+
+  /**
+   * Tag blocks that hold nothing but two or more pictures with `jp-entry-images`,
+   * so the stylesheet lays them out as a compact row. `main.ts`'s editor
+   * extension does the same for Live Preview.
+   */
+  private markImageRows(el: HTMLElement) {
+    const blocks: HTMLElement[] = el.matches('p, li') ? [el] : [];
+    blocks.push(...Array.from(el.querySelectorAll<HTMLElement>('p, li')));
+    for (const block of blocks) {
+      if (block.textContent?.trim()) continue;
+      if (block.querySelectorAll('img').length >= 2) block.addClass('jp-entry-images');
+    }
   }
 
   private isInTargetSection(docText: string, lineStart: number): boolean {
