@@ -4146,3 +4146,470 @@ body.is-mobile .jp-tab-bar {
   color: var(--text-faint);
   text-align: right;
 }
+
+/* ── Card mode (composer) ──────────────────────────────────────────────── */
+/* Card notes switched off in settings: no mode switch, no tab. */
+.jp-cards-disabled .jp-mode-switch,
+.jp-cards-disabled .jp-capture-button-divider,
+.jp-cards-disabled .jp-cards-tab {
+  display: none !important;
+}
+/* Card and task are different kinds of entry — the task button steps aside. */
+.jp-capture-card.is-card-mode .jp-capture-task-btn {
+  display: none !important;
+}
+
+/* Mode switch: two icons on a track, a thumb slides under the active one. */
+.jp-mode-switch {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--background-modifier-hover);
+}
+.jp-mode-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 26px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--background-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  transition: transform 0.22s cubic-bezier(0.3, 0.7, 0.4, 1), background-color 0.2s ease;
+  pointer-events: none;
+}
+.jp-mode-switch[data-mode='card'] .jp-mode-switch-thumb {
+  transform: translateX(26px);
+}
+button.jp-mode-switch-option {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+button.jp-mode-switch-option:hover {
+  background: transparent;
+  color: var(--text-muted);
+}
+button.jp-mode-switch-option[aria-checked='true'] {
+  color: var(--jp-tl-dot);
+}
+.jp-mode-switch-option svg {
+  width: 14px;
+  height: 14px;
+}
+.jp-capture-button-divider {
+  flex-shrink: 0;
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--background-modifier-border);
+}
+
+/* Strips that fold open in card mode (grid rows animate to the content's
+   natural height). */
+.jp-card-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.24s ease, opacity 0.18s ease;
+}
+.jp-card-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.jp-card-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Type pill: top-right corner, level with the tags. Only in card mode. */
+.jp-capture-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.jp-capture-head > .jp-tag-bar {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+button.jp-card-type-pill {
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  padding: 0 6px 0 10px;
+  border: 1px solid color-mix(in srgb, var(--jp-tl-dot) 30%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--jp-tl-dot) 14%, transparent);
+  box-shadow: none;
+  color: var(--jp-tl-dot);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+}
+button.jp-card-type-pill:hover {
+  background: color-mix(in srgb, var(--jp-tl-dot) 22%, transparent);
+}
+.jp-capture-card.is-card-mode button.jp-card-type-pill {
+  display: inline-flex;
+  animation: jp-card-type-in 0.2s ease;
+}
+.jp-card-type-caret {
+  display: inline-flex;
+}
+.jp-card-type-caret svg {
+  width: 13px;
+  height: 13px;
+}
+@keyframes jp-card-type-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Source / related below the content: quiet inline lines, no boxes. */
+.jp-card-meta .jp-card-collapse-inner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+.jp-card-meta.is-open .jp-card-collapse-inner {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--background-modifier-border);
+}
+.jp-card-meta-field {
+  display: flex;
+  flex: 1 1 160px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-faint);
+  cursor: text;
+}
+.jp-card-meta-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.jp-card-meta-icon svg {
+  width: 13px;
+  height: 13px;
+}
+.jp-card-meta-field:focus-within {
+  color: var(--jp-tl-dot);
+}
+input.jp-card-source,
+input.jp-card-links {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: 12.5px;
+}
+input.jp-card-source:focus,
+input.jp-card-links:focus {
+  border: none;
+  box-shadow: none;
+  outline: none;
+}
+input.jp-card-source::placeholder,
+input.jp-card-links::placeholder {
+  color: var(--text-faint);
+}
+
+/* Related cards: chips of what is linked, a search box, a pick list. */
+.jp-card-links-field {
+  /* Same line as the source when there is room; wraps below it in a narrow sidebar.
+     The group hugs the right edge, level with the buttons below it. */
+  flex: 1 1 160px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  cursor: text;
+}
+.jp-card-link-chips {
+  display: contents;
+}
+.jp-card-link-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: min(100%, 170px);
+  gap: 2px;
+  height: 20px;
+  padding: 0 2px 0 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--jp-tl-dot) 12%, transparent);
+  color: var(--jp-tl-dot);
+  font-size: 12px;
+}
+.jp-card-link-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.jp-card-link-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+button.jp-card-link-chip-remove:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--jp-tl-dot) 18%, transparent);
+}
+.jp-card-link-chip-remove svg {
+  width: 11px;
+  height: 11px;
+}
+.jp-card-links-field input.jp-card-links {
+  flex: 0 1 11em;
+  min-width: 5em;
+  text-align: right;
+}
+.jp-card-link-suggest {
+  position: absolute;
+  z-index: 1000;
+  box-sizing: border-box;
+  width: min(300px, 100%);
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  background: var(--background-primary);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+/* Scope row: what is being searched, and the switch that widens it. */
+.jp-card-link-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 8px 5px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.jp-card-link-scope {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.jp-card-link-switch {
+  flex: none;
+  transform: scale(0.8);
+  transform-origin: right center;
+}
+.jp-card-link-item {
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.jp-card-link-item.is-selected {
+  background: var(--background-modifier-hover);
+}
+.jp-card-link-item-title,
+.jp-card-link-item-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jp-card-link-item-title {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-normal);
+}
+.jp-card-link-item-meta {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--text-faint);
+}
+.jp-card-link-empty {
+  padding: 8px;
+  font-size: 12.5px;
+  color: var(--text-faint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jp-capture-card,
+  .jp-mode-switch-thumb,
+  .jp-card-collapse {
+    transition: none;
+  }
+  .jp-capture-card.is-card-mode button.jp-card-type-pill {
+    animation: none;
+  }
+}
+
+/* ── Card box ──────────────────────────────────────────────────────────── */
+.jp-cards-board {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.jp-cards-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.jp-cards-search {
+  flex: 1;
+  min-width: 140px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 13px;
+  border-radius: 6px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  color: var(--text-normal);
+}
+.jp-cards-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.jp-cards-type {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 12px;
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+  background: transparent;
+  color: var(--text-muted);
+  box-shadow: none;
+  cursor: pointer;
+}
+.jp-cards-type.is-active {
+  border-color: color-mix(in srgb, var(--jp-tl-dot) 40%, transparent);
+  background: color-mix(in srgb, var(--jp-tl-dot) 12%, transparent);
+  color: var(--jp-tl-dot);
+}
+.jp-cards-count {
+  font-size: 12px;
+  color: var(--text-faint);
+}
+.jp-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.jp-cards-empty {
+  padding: 18px 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+  text-align: center;
+}
+.jp-card-row {
+  padding: 10px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  background: var(--background-primary);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.jp-card-row:hover {
+  border-color: var(--background-modifier-border-hover);
+  background: var(--background-secondary);
+}
+.jp-card-row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.jp-card-row-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-normal);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jp-card-row-type {
+  flex: none;
+  padding: 1px 8px;
+  font-size: 11.5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--jp-tl-dot) 12%, transparent);
+  color: var(--jp-tl-dot);
+}
+.jp-card-row-date {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.jp-card-row-actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+.jp-card-row-source {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jp-card-row-snippet {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-normal);
+}
+.jp-card-row-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.jp-card-tag {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.jp-card-links-count {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+.jp-cards-more {
+  align-self: center;
+  height: 28px;
+  padding: 0 14px;
+  font-size: 12.5px;
+  border-radius: 999px;
+  box-shadow: none;
+  cursor: pointer;
+}
