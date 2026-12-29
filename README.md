@@ -181,6 +181,42 @@ obsidian://journal-partner?text=<URL编码内容>&audio=<vault相对路径>
 
 ---
 
+<details>
+<summary><b>🖥️ 命令行版（jp）</b>　不想打开 Obsidian 也能记一条</summary>
+
+命令行版直接写进同一份 Daily Note，插件里马上就能看到。它和插件共用同一套解析逻辑，时间戳、待办、标签格式完全一致。**没有 Obsidian 也能用**：日记就是普通的 Markdown 文件，`jp` 只需要一个文件夹。
+
+需要 Node.js 22 或更高版本。
+
+```bash
+npm install -g journal-partner    # 更新：npm install -g journal-partner@latest
+jp init                           # 回答几个问题，生成配置并创建日记目录
+jp                                # 打开 TUI
+```
+
+**TUI**：neovim 风格的全屏界面，浏览当天时间线，写记录、完成待办、编辑、删除都在里面完成。`i` 写作，`t` 写待办，`x` 完成待办，`e` / `d` 编辑 / 删除，`h` `l` 换天，`.` 回到今天，`/` 过滤，`Tab` 切到「今日 TODO」面板，`q` 退出；按 `?` 查看全部按键。
+
+**一行命令**：
+
+```bash
+jp "刚想到的点子"                          # 当前时间，追加到今天的 ## Journal
+jp -x "完成周报"                           # 待办
+jp -t 09:20 -g '#log/code' "重构了解析器"   # 指定时间 + 标签
+jp -d 2026-12-19 "补记昨天的"              # 写到指定日期
+echo "从别处来的想法" | jp                 # 管道输入
+jp today                                  # 打印今天的记录
+```
+
+`jp --help` 查看全部参数。
+
+**配置**：`jp init` 生成 `~/.config/journal-partner/config.json`，日记目录、文件名格式、记录所在的标题都在里面；`jp doctor` 检查配置是否正确（`today note` 指向今天的日记就对了）。`vault` 可以是任意一个已存在的文件夹，里面不需要 `.obsidian`。
+
+**安全**：写入先写临时文件再原子替换，文件在读取后被改动过会拒绝写入；`--dry-run` 只预览不写入；`--via obsidian` 交给正在运行的 Obsidian 写入（只支持今天）。
+
+</details>
+
+---
+
 ## 安装
 
 ### 通过 BRAT 安装（推荐）
