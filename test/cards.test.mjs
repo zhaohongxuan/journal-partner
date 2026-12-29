@@ -61,10 +61,25 @@ test('file names carry the id and the keyword', () => {
 
 test('a card file name splits back into id and keyword', () => {
   assert.deepEqual(parseCardBaseName('20261216-1042 关键词.md'), { id: '20261216-1042', title: '关键词' });
-  assert.deepEqual(parseCardBaseName('20261216-1042 关键词-2.md'), { id: '20261216-1042', title: '关键词' });
   assert.deepEqual(parseCardBaseName('20261216-1042.md'), { id: '20261216-1042', title: '' });
   // Anything the plugin did not name is still usable, just without an id.
   assert.deepEqual(parseCardBaseName('随手记.md'), { id: '随手记', title: '' });
+  // The `-2` of a second card in the same minute is hidden only while the first one is there.
+  assert.deepEqual(
+    parseCardBaseName('20261216-1042 关键词-2.md', name => name === '20261216-1042 关键词.md'),
+    { id: '20261216-1042', title: '关键词' },
+  );
+  assert.deepEqual(
+    parseCardBaseName('20261216-1042-2.md', name => name === '20261216-1042.md'),
+    { id: '20261216-1042', title: '' },
+  );
+  // A keyword that really ends in `-<digits>` is not cut.
+  assert.deepEqual(parseCardBaseName('20261216-1042 GPT-2.md', () => false), { id: '20261216-1042', title: 'GPT-2' });
+  assert.deepEqual(parseCardBaseName('20261216-1042 GPT-2.md'), { id: '20261216-1042', title: 'GPT-2' });
+  assert.deepEqual(
+    parseCardBaseName('20261216-1042 GPT-2.md', name => name === '20261216-1042 GPT.md'),
+    { id: '20261216-1042', title: 'GPT' },
+  );
 });
 
 test('wikilinks are read from anywhere in the body', () => {
@@ -166,8 +181,8 @@ test('the journal trace points back at the card file', () => {
   assert.equal(cardTraceText('20261216-1042'), '卡片 [[20261216-1042]]');
   // Tags go first, `#` added or deduplicated as needed.
   assert.equal(cardTraceText('20261216-1042 关键词', ['card', '#灵感']), '#card #灵感 卡片 [[20261216-1042 关键词|关键词]]');
-  // A same-minute suffix is not part of the title.
-  assert.equal(cardTraceText('20261216-1042 关键词-2'), '卡片 [[20261216-1042 关键词-2|关键词]]');
+  // A same-minute suffix is not part of the title: the writer passes the keyword it used.
+  assert.equal(cardTraceText('20261216-1042 关键词-2', [], '关键词'), '卡片 [[20261216-1042 关键词-2|关键词]]');
 });
 
 test('the default types match the five kinds of card', () => {

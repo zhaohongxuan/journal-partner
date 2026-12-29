@@ -129,12 +129,27 @@ export function cardFileNameWithSuffix(id: string, keyword: string, suffix: numb
   return clean.length > 0 ? `${id} ${clean}-${suffix}.md` : `${id}-${suffix}.md`;
 }
 
-/** Split `20261216-1042 关键词.md` into its id and keyword. */
-export function parseCardBaseName(baseName: string): { id: string; title: string } {
+/**
+ * Split `20261216-1042 关键词.md` into its id and keyword.
+ *
+ * A second card written in the same minute carries a `-2` suffix on its
+ * keyword. `hasSibling` says whether the un-suffixed name exists next to this
+ * one; the suffix is hidden only then, so a keyword that really ends in
+ * `-<digits>` (`GPT-2`) is not cut. Without `hasSibling` the name is kept as is.
+ */
+export function parseCardBaseName(
+  baseName: string,
+  hasSibling?: (baseName: string) => boolean,
+): { id: string; title: string } {
   const name = baseName.replace(/\.md$/i, '');
   const match = /^(\d{8}-\d{4})(?:[ -](.*))?$/.exec(name);
   if (!match) return { id: name, title: '' };
-  return { id: match[1], title: (match[2] ?? '').replace(/-\d+$/, '').trim() };
+  const title = (match[2] ?? '').trim();
+  const dashed = /^(.*)-\d+$/.exec(title);
+  const plain = dashed ? dashed[1].trim() : /^\d+$/.test(title) ? '' : null;
+  if (plain === null || !hasSibling) return { id: match[1], title };
+  const sibling = plain.length > 0 ? `${match[1]} ${plain}.md` : `${match[1]}.md`;
+  return { id: match[1], title: hasSibling(sibling) ? plain : title };
 }
 
 /** Every `[[target]]` in `text`, in order, without duplicates. */
@@ -364,10 +379,14 @@ export function isCardPath(path: string, folder: string): boolean {
  * prefix in the timeline while the link still points at the file; tags go
  * first, as in every entry the capture box writes, so the tag filter and stats
  * pick the card up.
+ *
+ * `title` is the keyword the file was written with — the caller knows it, and
+ * a same-minute suffix must not leak into the alias. Without it the title is
+ * read back from the file name.
  */
-export function cardTraceText(cardBaseName: string, tags: readonly string[] = []): string {
-  const { title } = parseCardBaseName(cardBaseName);
-  const link = title.length > 0 ? `[[${cardBaseName}|${title}]]` : `[[${cardBaseName}]]`;
+export function cardTraceText(cardBaseName: string, tags: readonly string[] = [], title?: string): string {
+  const label = title ?? parseCardBaseName(cardBaseName).title;
+  const link = label.length > 0 ? `[[${cardBaseName}|${label}]]` : `[[${cardBaseName}]]`;
   const tagText = tags.map(toHashTag).filter(Boolean).join(' ');
   return `${tagText ? `${tagText} ` : ''}卡片 ${link}`;
 }

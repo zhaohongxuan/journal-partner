@@ -1225,6 +1225,20 @@ button.jp-capture-submit {
   width: 16px;
   height: 16px;
 }
+/* X sync button: hidden until an X username is set; pulses while syncing. */
+/* The X mark is a solid glyph and reads larger than the outline icons next to it. */
+.jp-timeline-toolbar-btn.jp-timeline-twitter-btn svg {
+  width: 14px;
+  height: 14px;
+}
+.jp-timeline-twitter-btn.jp-hidden {
+  display: none;
+}
+.jp-timeline-twitter-btn.is-loading {
+  color: var(--jp-tl-dot);
+  cursor: progress;
+  animation: jp-quote-pulse 1s ease-in-out infinite;
+}
 
 /* Inline search bar — appears between the input card and toolbar in search mode */
 .jp-timeline-inline-search {
@@ -1715,15 +1729,32 @@ body.is-mobile:has(.jp-capture-root .jp-capture-input:focus-within) :is(.mobile-
   margin-top: 4px;
 }
 /* Embedded images shouldn't blow the bubble out */
+.jp-timeline-bubble {
+  /* Edge length of a timeline thumbnail; the only number to change to resize them. */
+  --jp-entry-image-size: 96px;
+}
 .jp-timeline-bubble img,
 .jp-timeline-bubble .internal-embed img {
+  /* Fixed squares in a row, whatever the pictures' own proportions are: the
+     timeline stays aligned and a row of photos reads as one block. The full
+     picture is one click away (image-preview.ts opens the lightbox). */
+  display: inline-block;
+  width: var(--jp-entry-image-size);
+  height: var(--jp-entry-image-size);
   max-width: 100%;
-  height: auto;
+  object-fit: cover;
+  object-position: center;
+  vertical-align: top;
   border-radius: 6px;
-  margin-top: 6px;
+  margin: 6px 6px 0 0;
 }
 .jp-timeline-bubble .internal-embed {
   display: block;
+}
+/* `![[pic.png]]` wraps the picture in an embed span: keep it in the row too.
+   Note / audio embeds have no <img> and stay block-level. */
+.jp-timeline-bubble .internal-embed:has(> img) {
+  display: inline-block;
 }
 /* Images hooked by image-preview.ts — clicking opens the lightbox */
 .jp-zoomable-image {

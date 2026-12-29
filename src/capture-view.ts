@@ -124,6 +124,8 @@ import {
 import { parseViewState, type CaptureViewState } from './view-state';
 import { FavoritesBoard, favoriteKey, type FavoriteCard } from './favorites-board';
 import type JournalPartnerPlugin from './main';
+import { TwitterSyncModal, syncTwitterForDate, syncTwitterRecent } from './twitter-sync-runner';
+import { todayKey } from './twitter-sync';
 import {
   formatQuoteInsertion,
   pickRandomQuote,
@@ -177,6 +179,16 @@ const WIDE_LAYOUT_HYSTERESIS = 60;
 
 /** Cards rendered per page in the card box. */
 const CARDS_PAGE_SIZE = 30;
+
+/**
+ * A card file's id and keyword. The `-2` suffix of a second card written in
+ * the same minute is hidden only while the first card is still in the folder,
+ * so a keyword that really ends in `-<digits>` is not cut.
+ */
+function cardNameParts(file: TFile): { id: string; title: string } {
+  return parseCardBaseName(file.basename, name =>
+    file.parent?.children?.some(sibling => sibling.name === name) ?? false);
+}
 
 /**
  * Wrap an async listener so it satisfies `void`-returning handler signatures
@@ -247,6 +259,21 @@ export interface CaptureComposerHandle {
   destroy(): void;
 }
 
+/**
+ * Draw the X logo into `parent`. Obsidian's built-in icon set has no X mark,
+ * so it is an inline SVG that follows `currentColor`.
+ */
+function drawXLogo(parent: HTMLElement): void {
+  const svg = parent.createSvg('svg', { attr: { viewBox: '0 0 24 24', 'aria-hidden': 'true' } });
+  svg.createSvg('path', {
+    attr: {
+      fill: 'currentColor',
+      stroke: 'none',
+      d: 'M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z',
+    },
+  });
+}
+
 export class JournalCaptureView extends ItemView {
   private plugin: JournalPartnerPlugin;
   private composer?: CaptureComposer;
@@ -269,6 +296,37 @@ export class JournalCaptureView extends ItemView {
   public resetSelectedTags(): void { this.composer?.resetSelectedTags(); }
   public refreshQuoteButton(): void { this.composer?.refreshQuoteButton(); }
 
+  /** Show the X sync button only when the feature is on and an X username is set. */
+  public refreshTwitterButton(): void {
+    const { twitterEnabled, twitterHandle, twitterSyncDays } = this.plugin.settings;
+    // A class, not .toggle(): the button's display is set by the toolbar CSS.
+    this.twitterSyncBtn?.toggleClass('jp-hidden', !twitterEnabled || twitterHandle.trim().length === 0);
+    this.twitterSyncBtn?.setAttr('aria-label', t('capture.syncTwitter'));
+    this.twitterSyncBtn?.setAttr('title', t('capture.syncTwitterHint', { days: twitterSyncDays }));
+  }
+
+  private async runTwitterSyncToday(): Promise<void> {
+    if (this.twitterSyncBtn.hasClass('is-loading')) return;
+    this.twitterSyncBtn.addClass('is-loading');
+    try {
+      await syncTwitterRecent(this.app, this.plugin.settings);
+    } finally {
+      this.twitterSyncBtn.removeClass('is-loading');
+    }
+  }
+
+  private openTwitterSyncModal(): void {
+    new TwitterSyncModal(
+      this.app,
+      todayKey(this.plugin.settings.twitterTimezone),
+      (dateKey, force) => {
+        this.twitterSyncBtn.addClass('is-loading');
+        void syncTwitterForDate(this.app, this.plugin.settings, dateKey, force)
+          .finally(() => this.twitterSyncBtn.removeClass('is-loading'));
+      },
+    ).open();
+  }
+
   /** Card notes switched on or off in settings: show or hide every way into them. */
   public refreshCardsEnabled(): void {
     const enabled = this.plugin.settings.cardsEnabled;
@@ -285,6 +343,7 @@ export class JournalCaptureView extends ItemView {
   private captureTabBtn!: HTMLButtonElement;
   private statsTabBtn!: HTMLButtonElement;
   private searchTabBtn!: HTMLButtonElement;
+  private twitterSyncBtn!: HTMLButtonElement;
   private desktopSearchBtn!: HTMLButtonElement;
   private reviewTabBtn!: HTMLButtonElement;
   private favoritesTabBtn!: HTMLButtonElement;
@@ -2107,6 +2166,22 @@ export class JournalCaptureView extends ItemView {
     });
     this.updateTodoToggle();
 
+    // X (Twitter) sync — click pulls today's posts into today's note;
+    // right-click (or Ctrl+click on macOS) picks another date. Hidden until an
+    // X username is set in settings.
+    this.twitterSyncBtn = actions.createEl('button', {
+      cls: 'jp-timeline-toolbar-btn jp-timeline-twitter-btn',
+      attr: { type: 'button' },
+    });
+    drawXLogo(this.twitterSyncBtn);
+    this.twitterSyncBtn.addEventListener('click', () => void this.runTwitterSyncToday());
+    this.twitterSyncBtn.addEventListener('contextmenu', (evt) => {
+      evt.preventDefault();
+      evt.stopPropagation();
+      this.openTwitterSyncModal();
+    });
+    this.refreshTwitterButton();
+
     // 搜索日记 — toggles inline search mode
     this.searchTabBtn = actions.createEl('button', {
       cls: 'jp-timeline-toolbar-btn',
@@ -3583,7 +3658,7 @@ export class JournalCaptureView extends ItemView {
   private cardNoteFromCache(file: TFile): CardNote & { sortKey: string } {
     const cache = this.app.metadataCache.getFileCache(file);
     const fm = (cache?.frontmatter ?? {}) as Record<string, unknown>;
-    const { id, title } = parseCardBaseName(file.basename);
+    const { id, title } = cardNameParts(file);
     const text = (value: unknown): string =>
       typeof value === 'string' ? value : value instanceof Date ? value.toISOString() : '';
     const tags = Array.isArray(fm.tags)
@@ -3819,7 +3894,10 @@ export class JournalCaptureView extends ItemView {
   private async openCardFile(path: string): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
-    await this.app.workspace.getLeaf(false).openFile(file, { active: true });
+    // Desktop: a new tab, so opening a card from the sidebar never replaces the
+    // note the user is reading. Mobile keeps its single pane.
+    const leaf = this.app.workspace.getLeaf(Platform.isMobile ? false : 'tab');
+    await leaf.openFile(file, { active: true });
   }
 
   private async copyCardLink(path: string): Promise<void> {
@@ -3833,13 +3911,20 @@ export class JournalCaptureView extends ItemView {
     }
   }
 
-  /** Command / context menu: open this view in card mode, ready to write. */
-  public beginCard(prefill: { content?: string; source?: string } = {}): void {
-    if (!this.plugin.settings.cardsEnabled) return;
+  /**
+   * Command / context menu: open this view in card mode, ready to write.
+   *
+   * @returns `false` while the composer is not mounted yet, so the caller can
+   *   ask again; `true` once card mode was entered (or nothing is left to do).
+   */
+  public beginCard(prefill: { content?: string; source?: string } = {}): boolean {
+    if (!this.plugin.settings.cardsEnabled) return true;
+    if (!this.composer) return false;
     if (this.currentTab !== 'capture') this.switchTab('capture', { skipCaptureRebuild: true });
     if (this.timelineMode !== 'daily') this.restoreDailyMode();
     this.composer?.beginCard(prefill);
     this.focusInputOnOpen(true);
+    return true;
   }
 
   // ── Stats pane ──────────────────────────────────────────────────────────
@@ -5734,7 +5819,7 @@ class CaptureComposer extends Component {
       if (isCard) {
         const fm = this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
         const type = typeof fm?.type === 'string' ? fm.type : '';
-        const { id, title } = parseCardBaseName(file.basename);
+        const { id, title } = cardNameParts(file);
         const when = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(id);
         items.push({
           link,
@@ -5909,7 +5994,10 @@ class CaptureComposer extends Component {
     this.cardLinkChipsEl.empty();
     for (const name of this.cardLinks) {
       // A link may carry a folder (`Notes/Idea`); the chip shows the note's name.
-      const { id, title } = parseCardBaseName(name.split('/').pop() ?? name);
+      const file = this.app.metadataCache.getFirstLinkpathDest(name, '');
+      const { id, title } = file instanceof TFile
+        ? cardNameParts(file)
+        : parseCardBaseName(name.split('/').pop() ?? name);
       const chip = this.cardLinkChipsEl.createSpan({ cls: 'jp-card-link-chip', attr: { title: name } });
       chip.createSpan({ cls: 'jp-card-link-chip-text', text: title || id });
       const remove = chip.createEl('button', {

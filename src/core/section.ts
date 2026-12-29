@@ -129,6 +129,18 @@ export interface JournalPartnerSettings {
    * touch frontmatter and the per-habit property inputs are hidden.
    */
   habitMirrorFrontmatter: boolean;
+  /** Master switch for the X (Twitter) sync: off hides the toolbar button and the commands. */
+  twitterEnabled: boolean;
+  /** How many days the button and the "sync recent" command cover, counting today (1 = today only). */
+  twitterSyncDays: number;
+  /** X (Twitter) handle whose own posts are synced into the journal, without `@`. Empty disables the sync commands. */
+  twitterHandle: string;
+  /** Time zone deciding which day a post belongs to and its timestamp. `system` = device zone. Not exposed in settings. */
+  twitterTimezone: string;
+  /** Sync quote posts too (with the quoted text). Off skips them. */
+  twitterIncludeQuotes: boolean;
+  /** Put `#twitter` after the timestamp of each synced post. Off by default and not exposed in settings. */
+  twitterAddTag: boolean;
 }
 
 export const DEFAULT_SETTINGS: JournalPartnerSettings = {
@@ -195,6 +207,15 @@ export const DEFAULT_SETTINGS: JournalPartnerSettings = {
   habits: [],
   // Off by default: writing to a daily note's frontmatter is opt-in.
   habitMirrorFrontmatter: false,
+  // Opt-in: with no handle the sync commands only point the user at settings.
+  twitterEnabled: false,
+  twitterSyncDays: 1,
+  twitterHandle: '',
+  twitterTimezone: 'system',
+  twitterIncludeQuotes: true,
+  // No longer exposed in settings, so it is off by default: synced posts carry
+  // no tag. A `true` stored by an older build is still honoured.
+  twitterAddTag: false,
 };
 
 export type Rng = { from: number; to: number };
